@@ -1,0 +1,8 @@
+# 복사해서 application-local.yml에 실제 값을 입력한다 (커밋 금지)
+app:
+  jwt:
+    secret: "32자-이상-임의-문자열-여기에-입력"
+    access-token-minutes: 30
+spring:
+  datasource:
+    url: jdbc:h2:mem:fogwalk
