@@ -1,0 +1,39 @@
+# 폴더별 담당자. PR을 열면 여기 적힌 사람이 리뷰어로 자동 지정된다.
+# 담당은 AGENTS.md의 "저장소 구조와 담당" 표와 같게 유지한다.
+# 팀원 GitHub 아이디가 정해지면 아래 주석을 풀고 @아이디를 채운다.
+# 나중 줄이 앞줄보다 우선한다.
+
+# 공통
+# *                                  @B아이디
+/AGENTS.md                           @gmeag01
+/CLAUDE.md                           @gmeag01
+/docs/                               @gmeag01
+/.github/                            @gmeag01
+
+# B: 앱 골격·통합, 해금 엔진, 네이티브 플러그인
+# /app/                              @B아이디
+# /app/pubspec.yaml                  @B아이디
+# /app/lib/unlock/                   @B아이디
+# /app/test/unlock/                  @B아이디 @E아이디
+# /app/lib/location/                 @B아이디
+# /app/android/                      @B아이디
+
+# A: 안개 렌더러, 데모 모드
+# /app/lib/fog/                      @A아이디
+# /app/assets/demo/                  @A아이디
+
+# C: 로컬 DB, 핀·다이어리, 정복률 표시, 온보딩
+# /app/lib/data/                     @C아이디
+# /app/lib/pins/                     @C아이디
+# /app/lib/conquest/                 @C아이디
+# /app/lib/onboarding/               @C아이디
+
+# D: 서버, 빌드 스크립트, 백업 연동, 탐험 기록·공유 카드
+/server/                             @gmeag01
+/tools/build_assets/                 @gmeag01
+/app/assets/conquest/                @gmeag01
+/app/lib/account/                    @gmeag01
+/app/lib/sessions/                   @gmeag01
+
+# E: iOS 앱
+# /ios/                              @E아이디

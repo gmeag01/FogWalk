@@ -1,0 +1,40 @@
+# 하위 프로젝트(app/, server/, ios/, tools/)의 .gitignore는 각 도구가 만든 것을 쓴다.
+# 이 파일은 저장소 전체에 걸리는 규칙만 둔다.
+
+# 비밀값 (docs/secrets.md)
+local.properties
+application-local.yml
+application-local.yaml
+*.env
+.env
+.env.*
+!*.example
+!.env.example
+
+# 릴리스 서명 키. 팀 공용 디버그 keystore(app/android/keystore/debug-team.jks)만 예외
+*.jks
+*.keystore
+!app/android/keystore/debug-team.jks
+key.properties
+
+# iOS 서명
+*.p12
+*.mobileprovision
+
+# 빌드 스크립트 입력 데이터 (용량이 큼)
+tools/build_assets/data/
+*.osm.pbf
+
+# 운영체제·편집기
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.iml
+
+# Python
+__pycache__/
+.venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
