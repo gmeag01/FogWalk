@@ -2,15 +2,7 @@
 
 ## PR 전에
 
-바꾼 영역의 테스트를 직접 돌리고, 명령과 결과를 PR 본문의 "확인 방법"에 적는다. CI는 같은 테스트를 바뀐 영역에 대해서만 다시 돌린다.
-
-| 영역 | 명령 | 통과 기준 |
-|---|---|---|
-| `app/` | `flutter analyze`, `flutter test` | 경고·실패 없음 |
-| `app/` 빌드 | `flutter build apk --flavor demo --debug` | 빌드 성공 |
-| `server/` | `./gradlew test` | 실패 없음 |
-| `tools/build_assets/` | `ruff check`, `pytest` | 실패 없음 |
-| `ios/` | XCTest | 실패 없음 |
+바꾼 영역의 테스트를 직접 돌리고, 명령과 결과를 PR 본문의 "확인 방법"에 적는다. 영역별 명령은 루트 `AGENTS.md`의 "테스트 명령" 표에 있다. 경고나 실패가 하나도 없어야 통과다. CI는 같은 검사를 바뀐 영역에 대해서만 다시 돌린다.
 
 ## 영역별로 꼭 테스트할 것
 

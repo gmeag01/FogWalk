@@ -50,6 +50,7 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
+      - run: dart format --output=none --set-exit-if-changed .
       - run: flutter analyze
       - run: flutter test
 
@@ -84,7 +85,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install -e . pytest
+      - run: pip install -e . pytest ruff
+      - run: ruff format --check .
+      - run: ruff check .
       - run: pytest
 
   # 브랜치 보호의 필수 검사로는 이 job 하나만 지정한다.

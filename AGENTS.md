@@ -34,7 +34,7 @@ FogWalk(안개 탐험 지도)는 걸은 곳의 안개가 걷히는 지도 앱이
 | `spikes/` | 1주차 PoC. 버리는 코드이며 본 코드에서 참조하지 않는다 | 각 PoC 담당 |
 | `docs/` | 팀 문서 | 전원 |
 
-담당은 `plan/2026-12-16 구현 로드맵.md` 2장(역할 분담)을 따른다. 바뀌면 이 표와 `.github/CODEOWNERS`를 같이 고친다.
+담당은 `docs/specs/plan/2026-12-16 구현 로드맵.md` 2장(역할 분담)을 따른다. 바뀌면 이 표와 `.github/CODEOWNERS`를 같이 고친다.
 
 ## 브랜치
 
@@ -64,19 +64,20 @@ FogWalk(안개 탐험 지도)는 걸은 곳의 안개가 걷히는 지도 앱이
 
 ## 테스트 명령
 
-바꾼 영역의 테스트를 PR 전에 돌리고, 결과를 PR 본문에 적는다. CI도 바뀐 영역만 돌린다.
+바꾼 영역의 테스트를 PR 전에 돌리고, 결과를 PR 본문에 적는다. CI도 바뀐 영역만 돌린다. 테스트 명령은 이 표 한 곳에서 관리하고, 무엇을 테스트할지는 [docs/testing.md](docs/testing.md)를 본다.
 
 | 영역 | 명령 |
 |---|---|
-| `app/` | `cd app && flutter test` |
+| `app/` | `cd app && dart format --output=none --set-exit-if-changed . && flutter analyze && flutter test` |
 | `app/` 빌드 확인 | `cd app && flutter build apk --flavor demo --debug` |
 | `server/` | `cd server && ./gradlew test` |
-| `tools/build_assets/` | `cd tools/build_assets && pytest` |
+| `tools/build_assets/` | `cd tools/build_assets && ruff format --check . && ruff check . && pytest` |
 | `ios/` | Xcode에서 XCTest 실행 |
 
 ## 공통 계약
 
 다른 파트나 iOS 앱과 주고받는 이름과 형식은 명세서가 기준이다. 코드가 명세와 다르면 코드를 고친다.
+명세서·설계·로드맵은 `docs/specs/`에 있다. 노션에도 같은 내용이 있지만, 둘이 다르면 저장소 쪽이 기준이다.
 
 - 서버 API(명세서 7장), 백업 파일 형식 v1(명세서 8장), 서버 테이블(6-1), 로컬 DB 테이블(4-2), `conquest.db` 스키마(4-3)
 - `TraceEvent` JSONL, `UnlockEvent`, 플랫폼 채널 이름(로드맵 5장)
@@ -88,7 +89,7 @@ FogWalk(안개 탐험 지도)는 걸은 곳의 안개가 걷히는 지도 앱이
 
 - 비밀값(API 키, JWT 시크릿, DB 비밀번호, 네이버 지도 Client Secret)을 커밋하지 않는다. 이 저장소는 public이다. 값은 [docs/secrets.md](docs/secrets.md)의 위치에 둔다.
 - 릴리스 keystore를 커밋하지 않는다. 팀 공용 디버그 keystore(`app/android/keystore/debug-team.jks`)만 올린다.
-- `main`에 직접 push하거나 force push하지 않는다. 다른 사람 브랜치의 기록을 다시 쓰지 않는다.
+- `main`에 직접 push하지 않는다. `main`과 다른 사람 브랜치에는 force push하지 않는다. 자기 브랜치를 rebase한 뒤에는 `git push --force-with-lease`만 쓴다.
 - 공통 계약 파일을 담당자와 합의 없이 바꾸지 않는다.
 - 테스트를 건너뛰거나 지워서 CI를 통과시키지 않는다.
 - 의존성 버전을 `^`나 `latest`로 두지 않는다. 추가 규칙은 [docs/code-style.md](docs/code-style.md)를 본다.
