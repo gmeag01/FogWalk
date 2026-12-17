@@ -66,7 +66,7 @@ def is_block_area(tags) -> bool:
 
 
 def read_osm(pbf: Path):
-    way, include, block = set(), set(), set()
+    way, include, block, bldg = set(), set(), set(), set()
     wkb = osmium.geom.WKBFactory()
     fp = (
         osmium.FileProcessor(pbf)
@@ -74,13 +74,29 @@ def read_osm(pbf: Path):
         .with_areas()
         .with_filter(
             osmium.filter.KeyFilter(
-                "highway", "landuse", "leisure", "military", "natural", "waterway"
+                "highway",
+                "landuse",
+                "leisure",
+                "military",
+                "natural",
+                "waterway",
+                "building",
             )
         )
     )
     for obj in fp:
         try:
-            if obj.is_way() and walkable_way(obj.tags):
+            if obj.is_way() and "building" in obj.tags:
+                # 건물은 꼭짓점 평균 위치 칸 하나로 본다(빠진 단지·골목을 찾는 잣대)
+                pts = [(n.lat, n.lon) for n in obj.nodes]
+                bldg.add(
+                    h3.latlng_to_cell(
+                        sum(p[0] for p in pts) / len(pts),
+                        sum(p[1] for p in pts) / len(pts),
+                        RES,
+                    )
+                )
+            elif obj.is_way() and walkable_way(obj.tags):
                 line_cells([(n.lon, n.lat) for n in obj.nodes], way)
             elif obj.is_area():
                 target = (
@@ -94,7 +110,7 @@ def read_osm(pbf: Path):
                     area_cells(shapely.from_wkb(wkb.create_multipolygon(obj)), target)
         except (osmium.InvalidLocationError, RuntimeError):
             pass  # 추출 경계에서 잘린 길·면, 고장 난 멀티폴리곤은 건너뜀
-    return way, include, block
+    return way, include, block, bldg
 
 
 def dong_cells(geojson: Path):
@@ -126,6 +142,26 @@ def write_excluded(path: Path, excluded: set[int]):
     return len(compact), len(raw), len(gzip.compress(raw, 6))
 
 
+def write_mask(path: Path, excluded: set[int]):
+    """대안: res 7 칸마다 자식 res 10 칸 343개의 제외 여부를 비트로 저장."""
+    masks: dict[int, int] = {}
+    for c in excluded:
+        p = h3.cell_to_parent(c, 7)
+        masks[p] = masks.get(p, 0) | (1 << h3.cell_to_child_pos(c, 7))
+    path.unlink(missing_ok=True)
+    db = sqlite3.connect(path)
+    db.execute("CREATE TABLE excluded_mask (cell_res7 INTEGER PRIMARY KEY, mask BLOB)")
+    db.executemany(
+        "INSERT INTO excluded_mask VALUES (?, ?)",
+        ((p, m.to_bytes(43, "little")) for p, m in masks.items()),
+    )
+    db.commit()
+    db.execute("VACUUM")
+    db.close()
+    raw = path.read_bytes()
+    return len(masks), len(raw), len(gzip.compress(raw, 6))
+
+
 def is_excluded(db, cell: int) -> bool:
     """앱 판정 순서(명세 4-3): res 10부터 5까지 부모를 찾는다."""
     return any(
@@ -139,12 +175,14 @@ def is_excluded(db, cell: int) -> bool:
 COLORS = {
     "way": "#2b8a3e",
     "area": "#74c0fc",
+    "missed": "#f76707",
     "block": "#e03131",
     "none": "#868e96",
 }
 LABELS = {
     "way": "갈 수 있음(길)",
     "area": "갈 수 있음(주거·상업·공원 구역만)",
+    "missed": "제외됐지만 건물 있음",
     "block": "제외(군사·물)",
     "none": "제외(해당 없음)",
 }
@@ -211,10 +249,10 @@ def main():
     codes, names, cell_dong = dong_cells(args.geojson)
     print(f"행정동 칸 {len(cell_dong):,}개 ({time.time() - t:.0f}s)")
     t = time.time()
-    way, include, block = read_osm(args.pbf)
+    way, include, block, bldg = read_osm(args.pbf)
     print(
         f"OSM 읽기 {time.time() - t:.0f}s: 길 칸 {len(way):,}, "
-        f"구역 칸 {len(include):,}, 군사·물 칸 {len(block):,}"
+        f"구역 칸 {len(include):,}, 군사·물 칸 {len(block):,}, 건물 칸 {len(bldg):,}"
     )
 
     universe = cell_dong.keys()
@@ -230,21 +268,51 @@ def main():
         f"(gzip {gz / 1e6:.1f}MB)"
     )
 
+    bldg &= universe
+    missed = (bldg & excluded) - block  # 군사·물은 설계상 제외라 뺀다
+    print(
+        f"건물 있는 칸 {len(bldg):,} 중 제외된 칸 {len(missed):,} "
+        f"({len(missed) / len(bldg):.1%})"
+    )
+    n_mask, size, gz = write_mask(args.out_dir / "excluded_mask.db", excluded)
+    print(
+        f"대안(res 7 비트맵) {n_mask:,}행, {size / 1e6:.1f}MB (gzip {gz / 1e6:.1f}MB)"
+    )
+    excluded_b = excluded - (bldg - block)
+    n_compact, size, gz = write_excluded(args.out_dir / "excluded_b.db", excluded_b)
+    print(
+        f"조건 확대(건물 있는 칸 포함): 갈 수 있는 칸 "
+        f"{1 - len(excluded_b) / len(universe):.1%}, 압축 {n_compact:,}행, "
+        f"{size / 1e6:.1f}MB (gzip {gz / 1e6:.1f}MB)"
+    )
+
     db = sqlite3.connect(args.out_dir / "excluded.db")
     for c in list(reachable)[:2000] + list(excluded)[:2000]:
         assert is_excluded(db, c) == (c in excluded)
 
-    per_dong = [[0, 0] for _ in codes]
+    per_dong = [[0, 0, 0, 0] for _ in codes]
     for c, d in cell_dong.items():
         per_dong[d][0] += 1
         per_dong[d][1] += c in reachable
+        per_dong[d][2] += c in bldg
+        per_dong[d][3] += c in missed
     with open(
         args.out_dir / "dong_reachable.csv", "w", newline="", encoding="utf-8-sig"
     ) as f:
         w = csv.writer(f)
-        w.writerow(["dong_code", "name", "cells", "reachable_cells", "ratio"])
-        for code, name, (n, r) in zip(codes, names, per_dong):
-            w.writerow([code, name, n, r, f"{r / n:.3f}" if n else ""])
+        w.writerow(
+            [
+                "dong_code",
+                "name",
+                "cells",
+                "reachable_cells",
+                "ratio",
+                "building_cells",
+                "building_cells_excluded",
+            ]
+        )
+        for code, name, (n, r, b, m) in zip(codes, names, per_dong):
+            w.writerow([code, name, n, r, f"{r / n:.3f}" if n else "", b, m])
 
     for want in filter(None, (s.strip() for s in args.show.split(","))):
         hits = [i for i, nm in enumerate(names) if nm.endswith(want)]
@@ -257,7 +325,9 @@ def main():
             if dd != d:
                 continue
             kind = (
-                "block"
+                "missed"
+                if c in missed
+                else "block"
                 if c in block
                 else "way"
                 if c in way
@@ -266,8 +336,11 @@ def main():
                 else "none"
             )
             kinds[kind].append(c)
-        n, r = per_dong[d]
-        print(f"{names[d]}: 칸 {n:,}, 갈 수 있는 칸 {r:,} ({r / n:.1%})")
+        n, r, b, m = per_dong[d]
+        print(
+            f"{names[d]}: 칸 {n:,}, 갈 수 있는 칸 {r:,} ({r / n:.1%}), "
+            f"건물 있는 칸 {b:,} 중 제외 {m:,}"
+        )
         write_map(args.out_dir / f"map_{codes[d]}.html", names[d], kinds)
 
 
