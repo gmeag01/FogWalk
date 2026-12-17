@@ -201,9 +201,9 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
   final ValueNotifier<String> _tapLogNotifier = ValueNotifier<String>(
     '지도 롱탭 또는 심볼 탭 테스트(#9)',
   );
-  final ValueNotifier<double> _fogOpacityNotifier = ValueNotifier<double>(0.75);
+  final ValueNotifier<double> _fogOpacityNotifier = ValueNotifier<double>(0.45);
   final ValueNotifier<double> _passedOpacityNotifier = ValueNotifier<double>(
-    0.32,
+    0.25,
   );
 
   Color get _baseFogRgb =>
@@ -420,8 +420,8 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
                 id: 'fog_passed_$i',
                 coords: _toNLatLngs(ring, invert: !_invertHoleWinding),
                 color: _currentPassedFogColor,
-                outlineColor: const Color(0xBB68DED4),
-                outlineWidth: 2,
+                outlineColor: const Color(0x9968DED4),
+                outlineWidth: 1.2,
                 zIndex: _fogZIndex,
               ),
             );
