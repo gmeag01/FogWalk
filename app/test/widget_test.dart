@@ -1,30 +1,69 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
+import 'package:app/app_dependencies.dart';
+import 'package:app/main.dart';
+import 'package:app/theme/app_tokens.dart';
+import 'package:app/theme/fold_constrained_layout.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:app/main.dart';
-
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  testWidgets('와이어프레임 04(#ready) HUD 렌더링, 도보 칸 해금 정복률 상승 및 다이어리 3탭 이동', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    final AppDependencies deps = AppDependencies.inMemory();
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
+    await tester.pumpWidget(FogExplorerApp(dependencies: deps));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    expect(find.text('성수2가3동'), findsOneWidget);
+    expect(find.text('0.0%'), findsOneWidget);
+    expect(find.text('탐험을 시작할까요?'), findsOneWidget);
+    expect(find.text('탐험 ON'), findsOneWidget);
+
+    // 도보 칸 1개 해금 테스트 버튼 탭 -> 1/10 (10.0%)
+    await tester.tap(find.text('성수2가3동 도보 칸 1개 해금 테스트'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(find.text('10.0%'), findsOneWidget);
+    expect(find.text('시·군·구 1곳'), findsOneWidget);
+
+    // 하단 독 '다이어리' 탭 -> 3탭(탐험 기록 / 저장한 핀 / 정복률) 확인
+    await tester.tap(find.text('다이어리'));
+    await tester.pumpAndSettle();
+    expect(find.text('탐험 기록'), findsOneWidget);
+    expect(find.text('저장한 핀'), findsOneWidget);
+    expect(find.text('정복률'), findsOneWidget);
+    expect(find.text('지도로 돌아가기'), findsOneWidget);
+
+    // 위젯 트리 언마운트 후 Drift 스트림 타이머와 DB를 정리한다.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(Duration.zero);
+    await deps.dispose();
+  });
+
+  testWidgets('FoldConstrainedLayout은 넓은 화면(Fold 7 펼침)에서 480dp로 폭을 제한한다', (
+    WidgetTester tester,
+  ) async {
+    final Key childKey = GlobalKey();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(size: Size(840, 900)),
+          child: SizedBox(
+            width: 840,
+            height: 900,
+            child: FoldConstrainedLayout(child: Container(key: childKey)),
+          ),
+        ),
+      ),
+    );
+
+    final Size renderedSize = tester.getSize(find.byKey(childKey));
+    expect(renderedSize.width, AppLayout.maxPhoneContentWidth);
   });
 }
