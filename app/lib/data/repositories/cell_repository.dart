@@ -211,14 +211,4 @@ class CellRepository {
       ..where(_db.passedCells.source.equals(source.dbValue));
     return query.watchSingle().map((row) => row.read(countExp) ?? 0);
   }
-
-  /// 데모 데이터만 초기화한다 (설계 5-9).
-  Future<void> clearDemoCells() async {
-    await (_db.delete(
-      _db.visitedCells,
-    )..where((t) => t.source.equals(DataSourceMode.demo.dbValue))).go();
-    await (_db.delete(
-      _db.passedCells,
-    )..where((t) => t.source.equals(DataSourceMode.demo.dbValue))).go();
-  }
 }

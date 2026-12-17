@@ -140,11 +140,4 @@ class SessionRepository {
     }
     return Map<String, double>.unmodifiable(gains);
   }
-
-  /// 데모 세션과 연결된 경로를 삭제한다 (`ON DELETE CASCADE` 활용).
-  Future<int> clearDemoSessions() {
-    return (_db.delete(
-      _db.explorationSessions,
-    )..where((t) => t.source.equals(DataSourceMode.demo.dbValue))).go();
-  }
 }
