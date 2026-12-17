@@ -1,0 +1,2 @@
+# 복사해서 local.properties에 실제 값을 입력한다 (local.properties는 커밋 금지)
+NAVER_MAP_CLIENT_ID=your-naver-map-client-id-here
