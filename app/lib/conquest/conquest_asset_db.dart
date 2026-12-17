@@ -1,10 +1,12 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 
+import '../flavor.dart';
 import 'cell_hierarchy_resolver.dart';
 import 'conquest_models.dart';
 import 'wkb_geometry.dart';
@@ -69,7 +71,8 @@ class ConquestAssetDb {
     return ConquestAssetDb._(db, cellResolver);
   }
 
-  /// 에셋이 있으면 열고, 아직 없으면 로컬 검증용 샘플 인메모리 DB를 열어 반환한다.
+  /// 에셋을 연다. 개발 빌드와 데모 빌드에서만 실패 시 샘플 인메모리 DB로 대신하고,
+  /// 실제 릴리스 빌드에서는 엉뚱한 정복률을 보여 주지 않도록 예외를 그대로 던진다.
   static Future<ConquestAssetDb> openAssetOrFallbackSample({
     required CellHierarchyResolver cellResolver,
     String assetPath = defaultAssetPath,
@@ -79,7 +82,9 @@ class ConquestAssetDb {
         cellResolver: cellResolver,
         assetPath: assetPath,
       );
-    } catch (_) {
+    } catch (e) {
+      if (kReleaseMode && !isDemoBuild) rethrow;
+      debugPrint('conquest.db를 열지 못해 샘플 DB를 씁니다: $e');
       return ConquestAssetDb.createSampleInMemory(cellResolver: cellResolver);
     }
   }
