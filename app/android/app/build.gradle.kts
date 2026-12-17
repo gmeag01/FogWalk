@@ -26,7 +26,7 @@ android {
 
     defaultConfig {
         applicationId = "kr.fogexplorer.app"
-        minSdk = flutter.minSdkVersion
+        minSdk = maxOf(flutter.minSdkVersion, 26)
         targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName
@@ -58,6 +58,10 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
     }
+}
+
+dependencies {
+    implementation("com.google.android.gms:play-services-location:21.3.0")
 }
 
 kotlin {
