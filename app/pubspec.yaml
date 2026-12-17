@@ -62,6 +62,8 @@ dev_dependencies:
 
 # The following section is specific to Flutter packages.
 flutter:
+  # IDE 실행 버튼처럼 --flavor 없이 실행해도 APK를 찾도록 기본 flavor를 정한다.
+  default-flavor: prod
 
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in

@@ -23,8 +23,10 @@ flutter build apk --flavor demo --debug
 ```
 
 - flavor는 `prod`, `demo` 두 가지다. Dart 코드에서는 `isDemoBuild`(`app/lib/flavor.dart`)로 구분한다.
+- `--flavor` 없이 실행하면(IDE 실행 버튼 등) `pubspec.yaml`의 `default-flavor`에 따라 `prod`로 빌드된다.
+- 화면 가운데 "도보 칸 1개 해금 테스트" 버튼은 DEMO 모드에서만 보인다. `prod` 빌드에서는 상단 `REAL` 표시를 눌러 DEMO로 바꾼다. 가짜 좌표가 실제 기록에 섞이지 않게 하려는 것이다.
 - 디버그 빌드는 팀 공용 디버그 keystore(`app/android/keystore/debug-team.jks`)로 서명한다. 팀원 기기마다 서명이 달라 재설치해야 하는 문제를 막기 위해서다.
-- 네이버 지도 Client ID는 [secrets.md](secrets.md)의 위치에 넣어야 지도가 뜬다.
+- 네이버 지도 Client ID는 [secrets.md](secrets.md)의 위치에 넣는다. 지금 지도 화면은 와이어프레임용 육각 그림이고, 네이버 지도 위젯은 아직 붙지 않았다.
 - Drift 코드 생성이 필요하면 `dart run build_runner build --delete-conflicting-outputs`를 돌린다.
 
 ## 서버 (`server/`)
