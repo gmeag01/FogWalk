@@ -62,4 +62,11 @@ class TrackPointRepository {
   }) {
     return pruneOlderThan(nowMs - retention.inMilliseconds);
   }
+
+  /// 데모 원시 위치만 삭제한다.
+  Future<int> clearDemoTrackPoints() {
+    return (_db.delete(
+      _db.trackPoints,
+    )..where((t) => t.source.equals(DataSourceMode.demo.dbValue))).go();
+  }
 }

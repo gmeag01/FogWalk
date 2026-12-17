@@ -121,4 +121,18 @@ class PinRepository {
           ..orderBy([(t) => OrderingTerm.desc(t.createdAt)]))
         .watch();
   }
+
+  /// 백업용: 삭제 표시 포함 전체 핀 목록 조회.
+  Future<List<Pin>> getAllPinsIncludingDeleted(DataSourceMode source) {
+    return (_db.select(
+      _db.pins,
+    )..where((t) => t.source.equals(source.dbValue))).get();
+  }
+
+  /// 데모 핀만 삭제한다.
+  Future<int> clearDemoPins() {
+    return (_db.delete(
+      _db.pins,
+    )..where((t) => t.source.equals(DataSourceMode.demo.dbValue))).go();
+  }
 }

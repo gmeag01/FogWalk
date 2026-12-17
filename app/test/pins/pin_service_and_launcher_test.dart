@@ -36,34 +36,6 @@ void main() {
     }
   });
 
-  test('사진을 바꾸거나 지우면 이전 사진 파일을 지운다', () async {
-    final File first = File('${tempDocsDir.path}/a.jpg');
-    final File second = File('${tempDocsDir.path}/b.jpg');
-    await first.writeAsBytes(const <int>[1]);
-    await second.writeAsBytes(const <int>[2]);
-
-    final Pin pin = await pinService.createPin(
-      source: DataSourceMode.real,
-      pickMethod: PinPickMethod.longPress,
-      lat: 37.5446,
-      lng: 127.0557,
-      sourcePhotoFilePath: first.path,
-    );
-    final File oldStored = (await pinService.resolvePhotoFile(pin.photoPath))!;
-
-    await pinService.updatePin(
-      pinId: pin.id,
-      newSourcePhotoFilePath: second.path,
-    );
-    expect(await oldStored.exists(), isFalse);
-
-    final String? newPath = (await PinRepository(db).getPinById(pin.id))!
-        .photoPath;
-    final File newStored = (await pinService.resolvePhotoFile(newPath))!;
-    await pinService.updatePin(pinId: pin.id, removePhoto: true);
-    expect(await newStored.exists(), isFalse);
-  });
-
   test('핀 3가지 저장 방식, 사진 상대 경로 복사, 다이어리 제목 폴백 검증', () async {
     final File dummyPhoto = File('${tempDocsDir.path}/camera_raw.jpg');
     await dummyPhoto.writeAsBytes(const <int>[1, 2, 3, 4]);

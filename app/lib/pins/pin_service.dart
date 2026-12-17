@@ -141,9 +141,7 @@ class PinService {
       );
     }
 
-    final String? oldPhotoPath = (await pinRepository.getPinById(pinId))
-        ?.photoPath;
-    final bool updated = await pinRepository.updatePin(
+    return pinRepository.updatePin(
       id: pinId,
       updatedAtMs: nowMs,
       placeName: placeName?.trim(),
@@ -151,14 +149,6 @@ class PinService {
       photoPath: newRelativePath,
       clearPhotoPath: removePhoto,
     );
-    // DB가 바뀐 뒤에만 이전 사진을 지운다. 순서가 반대면 실패 시 사진만 사라진다.
-    if (updated && (newRelativePath != null || removePhoto)) {
-      final File? oldFile = await resolvePhotoFile(oldPhotoPath);
-      if (oldFile != null && oldPhotoPath != newRelativePath) {
-        await oldFile.delete();
-      }
-    }
-    return updated;
   }
 
   /// 핀을 소프트 삭제한다 (`deleted = true`).

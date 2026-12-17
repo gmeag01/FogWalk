@@ -46,8 +46,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with:
-          # 버전이 오르면 dart format 결과가 바뀌어 CI가 갑자기 깨질 수 있어 고정한다.
-          flutter-version: 3.50.3
+          # 팀이 Flutter 버전을 정하면 flutter-version에 고정한다.
           channel: stable
           cache: true
       - run: flutter pub get
@@ -86,7 +85,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install -e . pytest==9.2.0 ruff==0.17.7
+      - run: pip install -e . pytest ruff
       - run: ruff format --check .
       - run: ruff check .
       - run: pytest

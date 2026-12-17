@@ -1,12 +1,10 @@
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 
-import '../flavor.dart';
 import 'cell_hierarchy_resolver.dart';
 import 'conquest_models.dart';
 import 'wkb_geometry.dart';
@@ -20,17 +18,12 @@ import 'wkb_geometry.dart';
 /// - `excluded_cell(cell INTEGER PK)` — 압축한 제외 칸 ID (res 5~10)
 /// - `region(code TEXT PK, level TEXT, name TEXT, reachable_cells INTEGER, boundary BLOB)`
 class ConquestAssetDb {
-  ConquestAssetDb._(this._db, this._cellResolver, {this.wasUpdated = false});
+  ConquestAssetDb._(this._db, this._cellResolver);
 
   static const String defaultAssetPath = 'assets/conquest/conquest.db';
   static const int candidateParentRes = 7;
   static const int minExcludedParentRes = 5;
   static const int maxExcludedParentRes = 10;
-  static const String versionAssetName = 'conquest.version';
-  static const String supportedSchema = '1';
-
-  /// 이번 실행에서 에셋을 새 버전으로 복사했는지 여부.
-  final bool wasUpdated;
 
   final sqlite.Database _db;
   final CellHierarchyResolver _cellResolver;
@@ -45,74 +38,38 @@ class ConquestAssetDb {
     return ConquestAssetDb._(database, cellResolver);
   }
 
-  /// 앱 에셋을 앱 내부 저장소로 복사한 뒤 읽기 전용으로 연다.
+  /// 앱 에셋(`assets/conquest/conquest.db`)을 앱 내부 저장소로 복사한 뒤 읽기 전용으로 연다.
   ///
-  /// 에셋 옆의 `conquest.version`(빌드 스크립트가 `meta.version`을 적은 파일)과
-  /// 복사본의 `meta.version`이 다를 때만 큰 에셋을 읽어 덮어쓴다 (명세 4-3).
-  /// 덮어쓰면 [wasUpdated]가 `true`이고, 호출한 쪽은 해금 칸의 행정동을 다시 계산한다.
+  /// D 파트의 전국 `conquest.db` 에셋이 아직 번들되지 않은 개발 단계에서는
+  /// `null`을 반환할 수 있도록 `openFromAssetIfPresent`를 사용한다.
   static Future<ConquestAssetDb> openFromAsset({
     required CellHierarchyResolver cellResolver,
     String assetPath = defaultAssetPath,
     String localFileName = 'conquest.db',
   }) async {
-    final String assetVersion = (await rootBundle.loadString(
-      p.join(p.dirname(assetPath), versionAssetName),
-    )).trim();
+    final ByteData data = await rootBundle.load(assetPath);
+    final Uint8List assetBytes = data.buffer.asUint8List(
+      data.offsetInBytes,
+      data.lengthInBytes,
+    );
 
     final Directory supportDir = await getApplicationSupportDirectory();
     final File targetFile = File(p.join(supportDir.path, localFileName));
 
-    final bool updated =
-        !await targetFile.exists() ||
-        _readMetaVersion(targetFile.path) != assetVersion;
-    if (updated) {
-      final ByteData data = await rootBundle.load(assetPath);
+    if (!await targetFile.exists() ||
+        await targetFile.length() != assetBytes.length) {
       await targetFile.parent.create(recursive: true);
-      // 쓰다가 앱이 죽어도 반쯤 쓴 파일을 열지 않도록 임시 파일에 쓰고 바꾼다.
-      final File tmp = File('${targetFile.path}.tmp');
-      await tmp.writeAsBytes(
-        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-        flush: true,
-      );
-      await tmp.rename(targetFile.path);
+      await targetFile.writeAsBytes(assetBytes, flush: true);
     }
 
     final sqlite.Database db = sqlite.sqlite3.open(
       targetFile.path,
       mode: sqlite.OpenMode.readOnly,
     );
-    final String? schema = _metaValue(db, 'schema');
-    if (schema != supportedSchema) {
-      db.close();
-      throw StateError('지원하지 않는 conquest.db schema: $schema');
-    }
-    return ConquestAssetDb._(db, cellResolver, wasUpdated: updated);
+    return ConquestAssetDb._(db, cellResolver);
   }
 
-  static String? _readMetaVersion(String path) {
-    final sqlite.Database db = sqlite.sqlite3.open(
-      path,
-      mode: sqlite.OpenMode.readOnly,
-    );
-    try {
-      return _metaValue(db, 'version');
-    } on sqlite.SqliteException {
-      return null; // 깨진 복사본은 다시 복사한다.
-    } finally {
-      db.close();
-    }
-  }
-
-  static String? _metaValue(sqlite.Database db, String key) {
-    final sqlite.ResultSet rows = db.select(
-      'SELECT value FROM meta WHERE key = ? LIMIT 1',
-      <Object?>[key],
-    );
-    return rows.isEmpty ? null : rows.first['value'] as String?;
-  }
-
-  /// 에셋을 연다. 개발 빌드와 데모 빌드에서만 실패 시 샘플 인메모리 DB로 대신하고,
-  /// 실제 릴리스 빌드에서는 엉뚱한 정복률을 보여 주지 않도록 예외를 그대로 던진다.
+  /// 에셋이 있으면 열고, 아직 없으면 로컬 검증용 샘플 인메모리 DB를 열어 반환한다.
   static Future<ConquestAssetDb> openAssetOrFallbackSample({
     required CellHierarchyResolver cellResolver,
     String assetPath = defaultAssetPath,
@@ -122,15 +79,21 @@ class ConquestAssetDb {
         cellResolver: cellResolver,
         assetPath: assetPath,
       );
-    } catch (e) {
-      if (kReleaseMode && !isDemoBuild) rethrow;
-      debugPrint('conquest.db를 열지 못해 샘플 DB를 씁니다: $e');
+    } catch (_) {
       return ConquestAssetDb.createSampleInMemory(cellResolver: cellResolver);
     }
   }
 
   /// `meta` 테이블의 `version` 값을 조회한다.
-  String? getVersion() => _metaValue(_db, 'version');
+  String? getVersion() {
+    final sqlite.ResultSet rows = _db.select(
+      "SELECT value FROM meta WHERE key = 'version' LIMIT 1",
+    );
+    if (rows.isEmpty) {
+      return null;
+    }
+    return rows.first['value'] as String?;
+  }
 
   /// 설계 5-6: 칸의 부모(res 10→5)를 한 번의 색인 조회로 확인해 제외 칸 여부를 판정한다.
   bool isExcludedCell(int cellRes10) {
@@ -153,8 +116,8 @@ class ConquestAssetDb {
     return rows.isNotEmpty;
   }
 
-  /// 설계 5-6: `cellRes10`의 res 7 부모 칸으로 후보 행정동을 좁히고,
-  /// 후보가 여럿일 때만 단순화한 WKB 경계 안에 칸 중심이 있는지 본다.
+  /// 설계 5-6: `cellRes10`의 res 7 부모 칸으로 후보 행정동을 좁힌 뒤
+  /// 단순화한 WKB 행정동 경계 내부 포함 여부를 판정한다.
   DongInfo? findDongForCell({
     required int cellRes10,
     required double centerLat,
@@ -172,15 +135,13 @@ class ConquestAssetDb {
       <Object?>[res7Parent],
     );
 
-    // 명세 4-3: 후보가 하나면 그대로 쓴다. 단순화한 경계 때문에 가장자리 칸이 빠지지 않게 한다.
-    final bool onlyCandidate = candidateRows.length == 1;
     for (final sqlite.Row row in candidateRows) {
       final String dongCode = row['dong_code'] as String;
-      final WkbBoundary? boundary = onlyCandidate
-          ? null
-          : _resolveDongBoundary(dongCode, row['boundary'] as Uint8List?);
-      if (onlyCandidate ||
-          (boundary != null && boundary.containsPoint(centerLat, centerLng))) {
+      final WkbBoundary? boundary = _resolveDongBoundary(
+        dongCode,
+        row['boundary'] as Uint8List?,
+      );
+      if (boundary != null && boundary.containsPoint(centerLat, centerLng)) {
         return DongInfo(
           dongCode: dongCode,
           name: row['name'] as String,
@@ -351,7 +312,7 @@ class ConquestAssetDb {
     createSchema(db);
 
     db.execute(
-      "INSERT INTO meta (key, value) VALUES ('version', 'sample-20261216+dev'), ('schema', '1')",
+      "INSERT INTO meta (key, value) VALUES ('version', 'sample-20261216+dev')",
     );
 
     final List<

@@ -5,7 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 /// 네이버 지도 앱이 설치되어 있으면 `nmap://route/walk?...` 스킴으로 열고,
 /// 앱이 없으면 웹 네이버 지도 URL로 폴백한다.
 abstract final class NaverMapLauncher {
-  static const String defaultAppName = 'kr.fogexplorer.app';
+  static const String defaultAppName = 'com.example.exploring_the_mist';
 
   /// 네이버 지도 앱 도보 길찾기 URI를 생성한다.
   static Uri buildAppWalkRouteUri({

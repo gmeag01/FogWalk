@@ -28,36 +28,11 @@ final class AppDependencies {
        sessionRepository = SessionRepository(database),
        trackPointRepository = TrackPointRepository(database),
        settingsRepository = SettingsRepository(database),
-       demoDataManager = DemoDataManager(database) {
+       demoDataManager = DemoDataManager(database),
+       backupDataRepository = BackupDataRepository(database) {
     conquestService = ConquestService(
       cellRepository: cellRepository,
       assetDb: conquestAssetDb,
-    );
-    backupDataRepository = BackupDataRepository(
-      database,
-      resolveCell: (int cell) {
-        final center = cellResolver.center(cell);
-        final r = conquestService.resolveCell(
-          cellRes10: cell,
-          centerLat: center.lat,
-          centerLng: center.lng,
-        );
-        return (
-          centerLat: center.lat,
-          centerLng: center.lng,
-          dongCode: r.dongCode,
-          reachable: r.reachable,
-        );
-      },
-      resolvePin: (double lat, double lng) {
-        final int cell = cellResolver.cellAt(lat, lng, 10);
-        final r = conquestService.resolveCell(
-          cellRes10: cell,
-          centerLat: lat,
-          centerLng: lng,
-        );
-        return (cellRes10: cell, dongCode: r.dongCode);
-      },
     );
     pinService = PinService(
       pinRepository: pinRepository,
@@ -82,31 +57,25 @@ final class AppDependencies {
   final TrackPointRepository trackPointRepository;
   final SettingsRepository settingsRepository;
   final DemoDataManager demoDataManager;
+  final BackupDataRepository backupDataRepository;
 
   late final ConquestService conquestService;
-  late final BackupDataRepository backupDataRepository;
   late final PinService pinService;
   late final OnboardingService onboardingService;
 
   /// 프로덕션 로컬 SQLite DB와 `conquest.db` 에셋(없으면 샘플 인메모리 DB)으로 초기화한다.
   static Future<AppDependencies> initializeLocal() async {
-    // shortcut: H3가 아닌 격자 칸 ID라 실제 conquest.db와 맞지 않고, 이 ID가 visited_cell·pin에 저장된다.
-    // 12. 21. PoC 회의에서 H3 구현(h3_flutter 등)을 정하면 바꾸고, 그 전 기록은 지운다.
     const CellHierarchyResolver resolver = GridCellHierarchyResolver();
     final AppDatabase db = AppDatabase.openLocal();
     final ConquestAssetDb conquestDb =
         await ConquestAssetDb.openAssetOrFallbackSample(cellResolver: resolver);
-    final AppDependencies deps = AppDependencies(
+    return AppDependencies(
       database: db,
       cellResolver: resolver,
       conquestAssetDb: conquestDb,
       locationChannel: FogLocationChannel(),
       permissionBridge: MethodChannelPermissionBridge(),
     );
-    if (conquestDb.wasUpdated) {
-      await deps.conquestService.recomputeVisitedCells();
-    }
-    return deps;
   }
 
   /// 위젯 테스트 및 격리된 프리뷰용 인메모리 의존성을 생성한다.

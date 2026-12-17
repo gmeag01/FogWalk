@@ -44,26 +44,6 @@ class CellRepository {
     return inserted != null;
   }
 
-  /// `conquest.db`가 바뀐 뒤 다시 구한 행정동과 갈 수 있는 칸 여부를 한 트랜잭션으로 쓴다.
-  Future<void> updateConquestMeta(
-    DataSourceMode source,
-    Map<int, ({String? dongCode, bool reachable})> byCell,
-  ) {
-    return _db.transaction(() async {
-      for (final MapEntry(key: cellId, value: meta) in byCell.entries) {
-        await (_db.update(_db.visitedCells)..where(
-              (t) => t.cellId.equals(cellId) & t.source.equals(source.dbValue),
-            ))
-            .write(
-              VisitedCellsCompanion(
-                dongCode: Value(meta.dongCode),
-                reachable: Value(meta.reachable),
-              ),
-            );
-      }
-    });
-  }
-
   /// 차량·자전거 등으로 지나친 res 9 칸을 기록한다.
   Future<bool> recordPassedCell({
     required int cellId,
@@ -210,5 +190,15 @@ class CellRepository {
       ..addColumns([countExp])
       ..where(_db.passedCells.source.equals(source.dbValue));
     return query.watchSingle().map((row) => row.read(countExp) ?? 0);
+  }
+
+  /// 데모 데이터만 초기화한다 (설계 5-9).
+  Future<void> clearDemoCells() async {
+    await (_db.delete(
+      _db.visitedCells,
+    )..where((t) => t.source.equals(DataSourceMode.demo.dbValue))).go();
+    await (_db.delete(
+      _db.passedCells,
+    )..where((t) => t.source.equals(DataSourceMode.demo.dbValue))).go();
   }
 }
