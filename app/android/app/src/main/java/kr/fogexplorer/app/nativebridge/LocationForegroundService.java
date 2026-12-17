@@ -115,9 +115,7 @@ public final class LocationForegroundService extends Service implements SensorEv
             startLocationUpdates();
             startStepSensor();
         }
-        // 시스템이 프로세스를 죽였다가 서비스만 되살리면 받을 Flutter 엔진이 없다.
-        // 그때 "기록 중" 알림만 띄우고 데이터를 버리지 않도록 다시 시작하지 않는다.
-        return START_NOT_STICKY;
+        return START_STICKY;
     }
 
     @Override
@@ -254,11 +252,7 @@ public final class LocationForegroundService extends Service implements SensorEv
         TraceListener listener = traceListener;
         if (listener != null) {
             listener.onTraceJsonLine(jsonLine);
-            return;
         }
-        // Flutter 엔진이 정리되어 받을 곳이 없으면 기록 중 알림을 거두고 멈춘다.
-        Log.w(TAG, "No trace listener; stopping tracking service.");
-        stopSelf();
     }
 
     @SuppressWarnings("deprecation")

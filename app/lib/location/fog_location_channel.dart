@@ -1,8 +1,6 @@
-import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
+import 'dart:convert';
 
-import '../unlock/model.dart';
-import '../unlock/trace_io.dart';
+import 'package:flutter/services.dart';
 
 /// 단발성 현재 위치 측정 결과 (`getCurrentLocation`, 설계 5-7 Step 2).
 final class CurrentLocationFix {
@@ -26,6 +24,58 @@ final class CurrentLocationFix {
   bool get meetsPinAccuracy => accuracyM <= 30.0;
 }
 
+/// 로드맵 5-1 JSONL 형식(`loc` / `step` / `act`)의 파싱된 네이티브 이벤트.
+final class NativeTraceSample {
+  const NativeTraceSample({
+    required this.type,
+    required this.tMs,
+    required this.rawJsonLine,
+    this.lat,
+    this.lng,
+    this.accuracyM,
+    this.isMock,
+    this.stepCount,
+    this.activityKind,
+  });
+
+  final String type;
+  final int tMs;
+  final String rawJsonLine;
+  final double? lat;
+  final double? lng;
+  final double? accuracyM;
+  final bool? isMock;
+  final int? stepCount;
+  final String? activityKind;
+
+  static NativeTraceSample? tryParse(String rawLine) {
+    try {
+      final Object? decoded = jsonDecode(rawLine);
+      if (decoded is! Map) {
+        return null;
+      }
+      final String? type = decoded['type'] as String?;
+      final num? t = decoded['t'] as num?;
+      if (type == null || t == null) {
+        return null;
+      }
+      return NativeTraceSample(
+        type: type,
+        tMs: t.toInt(),
+        rawJsonLine: rawLine,
+        lat: (decoded['lat'] as num?)?.toDouble(),
+        lng: (decoded['lng'] as num?)?.toDouble(),
+        accuracyM: (decoded['acc'] as num?)?.toDouble(),
+        isMock: decoded['mock'] as bool?,
+        stepCount: (decoded['n'] as num?)?.toInt(),
+        activityKind: decoded['kind'] as String?,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
 /// 로드맵 5-3 플랫폼 채널 클라이언트 (`fog/trace`, `fog/location`).
 class FogLocationChannel {
   FogLocationChannel({MethodChannel? methodChannel, EventChannel? eventChannel})
@@ -36,16 +86,12 @@ class FogLocationChannel {
   final EventChannel _eventChannel;
 
   /// 포그라운드 위치·걸음 스트림 (`EventChannel("fog/trace")`).
-  /// 로드맵 5-1 JSONL 한 줄을 해금 엔진 입력 [TraceEvent]로 바꾸고, 형식이 틀린 줄은 로그만 남긴다.
-  Stream<TraceEvent> get traceStream =>
-      _eventChannel.receiveBroadcastStream().expand((Object? event) {
-        try {
-          return [decodeTraceLine(event as String)];
-        } on Object catch (e) {
-          debugPrint('fog/trace 줄을 읽지 못했습니다: $e ($event)');
-          return const <TraceEvent>[];
-        }
-      });
+  Stream<NativeTraceSample> get traceStream => _eventChannel
+      .receiveBroadcastStream()
+      .where((event) => event is String)
+      .map((event) => NativeTraceSample.tryParse(event as String))
+      .where((sample) => sample != null)
+      .cast<NativeTraceSample>();
 
   Future<bool> startTracking() async {
     final bool? started = await _methodChannel.invokeMethod<bool>(

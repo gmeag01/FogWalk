@@ -29,40 +29,39 @@ class FixFilter {
 
     final last = _recentAccepted.last;
     final dtSec = (s.tMs - last.tMs) / 1000.0;
-    // 시각이 같거나 거꾸로 온 위치는 속도를 잴 수 없어 튐을 거를 수 없으므로 버린다.
-    if (dtSec <= 0) return null;
+    if (dtSec > 0) {
+      final speedMps = distanceM(last.lat, last.lng, s.lat, s.lng) / dtSec;
+      final isAbsJump = speedMps > _rules.jumpAbsSpeedMps;
+      final recentAvg = _recentAvgSpeedMps();
+      final isRelJump =
+          _recentAccepted.length < 2 ||
+          speedMps >= _rules.jumpSpeedFactor * recentAvg;
 
-    final speedMps = distanceM(last.lat, last.lng, s.lat, s.lng) / dtSec;
-    final isAbsJump = speedMps > _rules.jumpAbsSpeedMps;
-    final recentAvg = _recentAvgSpeedMps();
-    final isRelJump =
-        _recentAccepted.length < 2 ||
-        speedMps >= _rules.jumpSpeedFactor * recentAvg;
+      if (isAbsJump && isRelJump) {
+        if (_jumpCluster.isEmpty ||
+            distanceM(
+                  _jumpCluster.first.lat,
+                  _jumpCluster.first.lng,
+                  s.lat,
+                  s.lng,
+                ) <=
+                _rules.jumpRebaseRadiusM) {
+          _jumpCluster.add(s);
+        } else {
+          _jumpCluster
+            ..clear()
+            ..add(s);
+        }
 
-    if (isAbsJump && isRelJump) {
-      if (_jumpCluster.isEmpty ||
-          distanceM(
-                _jumpCluster.first.lat,
-                _jumpCluster.first.lng,
-                s.lat,
-                s.lng,
-              ) <=
-              _rules.jumpRebaseRadiusM) {
-        _jumpCluster.add(s);
-      } else {
-        _jumpCluster
-          ..clear()
-          ..add(s);
+        if (_jumpCluster.length >= _rules.jumpRebaseCount) {
+          _jumpCluster.clear();
+          _recentAccepted
+            ..clear()
+            ..add(s);
+          return s;
+        }
+        return null;
       }
-
-      if (_jumpCluster.length >= _rules.jumpRebaseCount) {
-        _jumpCluster.clear();
-        _recentAccepted
-          ..clear()
-          ..add(s);
-        return s;
-      }
-      return null;
     }
 
     _jumpCluster.clear();
