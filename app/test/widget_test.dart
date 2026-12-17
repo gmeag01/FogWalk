@@ -24,7 +24,13 @@ void main() {
     expect(find.text('탐험을 시작할까요?'), findsOneWidget);
     expect(find.text('탐험 ON'), findsOneWidget);
 
-    // 도보 칸 1개 해금 테스트 버튼 탭 -> 1/10 (10.0%)
+    // 가짜 좌표로 칸을 여는 테스트 버튼은 REAL에서는 보이지 않는다.
+    expect(find.text('성수2가3동 도보 칸 1개 해금 테스트'), findsNothing);
+    await tester.tap(find.text('REAL'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    // DEMO에서 도보 칸 1개 해금 테스트 버튼 탭 -> 1/10 (10.0%)
     await tester.tap(find.text('성수2가3동 도보 칸 1개 해금 테스트'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));

@@ -64,6 +64,27 @@ class ConquestService {
     return (isNewlyUnlocked: inserted, resolution: resolution);
   }
 
+  /// `conquest.db`가 새 버전으로 바뀌면 모든 해금 칸의 행정동과 갈 수 있는 칸 여부를 다시 구한다 (명세 4-3).
+  Future<void> recomputeVisitedCells() async {
+    for (final DataSourceMode source in DataSourceMode.values) {
+      final cells = await cellRepository.getAllUnlockedCells(source);
+      final changed = <int, ({String? dongCode, bool reachable})>{};
+      for (final cell in cells) {
+        final r = resolveCell(
+          cellRes10: cell.cellId,
+          centerLat: cell.centerLat,
+          centerLng: cell.centerLng,
+        );
+        if (r.dongCode != cell.dongCode || r.reachable != cell.reachable) {
+          changed[cell.cellId] = (dongCode: r.dongCode, reachable: r.reachable);
+        }
+      }
+      if (changed.isNotEmpty) {
+        await cellRepository.updateConquestMeta(source, changed);
+      }
+    }
+  }
+
   /// 현재 좌표가 속한 행정동의 정복률 현황을 계산한다 (지도 상단 배너용).
   Future<DongConquestProgress?> getProgressAtPoint({
     required double lat,

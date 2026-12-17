@@ -10,6 +10,7 @@ import 'conquest/widgets/current_dong_conquest_banner.dart';
 import 'conquest/widgets/regions_screen.dart';
 import 'data/models/data_source_mode.dart';
 import 'flavor.dart';
+import 'location/fog_location_channel.dart';
 import 'onboarding/onboarding_models.dart';
 import 'onboarding/widgets/onboarding_intro_screen.dart';
 import 'onboarding/widgets/permission_onboarding_hub.dart';
@@ -217,17 +218,20 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
   /// 와이어프레임 `01 (#map)` -> `[탐험 OFF]`: 세션 저장 후 `#ready` 복귀.
   Future<void> _stopExploration() async {
     final int nowMs = DateTime.now().millisecondsSinceEpoch;
-    final int startedAt = _sessionStartedAtMs ?? (nowMs - 60000);
-    final int durationS = ((nowMs - startedAt) / 1000).round().clamp(60, 86400);
+    final int startedAt = _sessionStartedAtMs ?? nowMs;
+    // 해금 엔진이 붙기 전이라 걸음·거리를 모른다. 지어낸 값은 DEMO에만 쓰고 REAL에는 0을 남긴다.
+    final bool demo = _sourceMode == DataSourceMode.demo;
 
     await widget.dependencies.sessionRepository.upsertSession(
       id: _uuid.v4(),
       source: _sourceMode,
       startedAtMs: startedAt,
       endedAtMs: nowMs,
-      walkDistanceM: (_sessionNewCells * 145.0).clamp(120.0, 99999.0),
-      walkDurationS: durationS,
-      steps: (_sessionNewCells * 190).clamp(150, 999999),
+      walkDistanceM: demo
+          ? (_sessionNewCells * 145.0).clamp(120.0, 99999.0)
+          : 0.0,
+      walkDurationS: ((nowMs - startedAt) / 1000).round(),
+      steps: demo ? (_sessionNewCells * 190).clamp(150, 999999) : 0,
       newCells: _sessionNewCells,
     );
 
@@ -242,6 +246,8 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
   }
 
   Future<void> _simulateWalkUnlock() async {
+    // 가짜 좌표로 칸을 여는 테스트 버튼이라 REAL 기록에는 쓰지 않는다.
+    if (_sourceMode != DataSourceMode.demo) return;
     final double lat = 37.5446 + (_simStepCounter % 4) * 0.0012;
     final double lng = 127.0557 + (_simStepCounter ~/ 4) * 0.0014;
     _simStepCounter++;
@@ -276,6 +282,34 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
   Future<void> _openPinEditor({
     PinPickMethod method = PinPickMethod.myLocation,
   }) async {
+    double lat = _currentLat;
+    double lng = _currentLng;
+    double? accuracyM;
+    int? fixedAtMs;
+    // REAL의 "지금 내 위치" 핀은 실제 측정값을 쓴다. DEMO만 화면의 가짜 위치를 쓴다.
+    if (method == PinPickMethod.myLocation) {
+      if (_sourceMode == DataSourceMode.demo) {
+        accuracyM = 8.5;
+        fixedAtMs = DateTime.now().millisecondsSinceEpoch;
+      } else {
+        final CurrentLocationFix? fix;
+        try {
+          fix = await widget.dependencies.locationChannel.getCurrentLocation();
+        } on PlatformException catch (e) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('현재 위치를 잡지 못했습니다: ${e.message}')),
+          );
+          return;
+        }
+        if (fix == null || !mounted) return;
+        lat = fix.lat;
+        lng = fix.lng;
+        accuracyM = fix.accuracyM;
+        fixedAtMs = fix.fixedAtMs;
+      }
+    }
+    if (!mounted) return;
     final bool? saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -285,13 +319,11 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
         onboardingService: widget.dependencies.onboardingService,
         source: _sourceMode,
         pickMethod: method,
-        lat: _currentLat,
-        lng: _currentLng,
+        lat: lat,
+        lng: lng,
         dongName: _currentDongProgress?.dongName,
-        accuracyM: method == PinPickMethod.myLocation ? 8.5 : null,
-        fixedAtMs: method == PinPickMethod.myLocation
-            ? DateTime.now().millisecondsSinceEpoch
-            : null,
+        accuracyM: accuracyM,
+        fixedAtMs: fixedAtMs,
         adjusted: method == PinPickMethod.myLocation ? false : null,
       ),
     );
@@ -398,40 +430,45 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
                 ],
                 const FogWalkHeroMascot(size: 112),
                 const SizedBox(height: 10),
-                // C파트 테스트용 도보 1칸 해금 트리거 필
-                Material(
-                  color: AppColors.ink.withValues(alpha: 0.92),
-                  borderRadius: BorderRadius.circular(AppRadius.pill),
-                  child: InkWell(
-                    onTap: _simulateWalkUnlock,
+                // C파트 테스트용 도보 1칸 해금 트리거 필 (DEMO 전용)
+                if (isDemo)
+                  Material(
+                    color: AppColors.ink.withValues(alpha: 0.92),
                     borderRadius: BorderRadius.circular(AppRadius.pill),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(AppRadius.pill),
-                        border: Border.all(color: AppColors.edge),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(AppIcons.walk, size: 15, color: AppColors.lime),
-                          SizedBox(width: 6),
-                          Text(
-                            '성수2가3동 도보 칸 1개 해금 테스트',
-                            style: TextStyle(
-                              color: AppColors.paper,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
+                    child: InkWell(
+                      onTap: _simulateWalkUnlock,
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
+                          border: Border.all(color: AppColors.edge),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              AppIcons.walk,
+                              size: 15,
+                              color: AppColors.lime,
                             ),
-                          ),
-                        ],
+                            SizedBox(width: 6),
+                            Text(
+                              '성수2가3동 도보 칸 1개 해금 테스트',
+                              style: TextStyle(
+                                color: AppColors.paper,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
               ],
             ),
           ),

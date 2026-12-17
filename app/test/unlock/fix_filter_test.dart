@@ -47,4 +47,11 @@ void main() {
     expect(f.accept(at(25000, 3010)), isNull);
     expect(f.accept(at(30000, 3020)), isNotNull);
   });
+
+  test('직전과 시각이 같거나 이른 위치는 버린다', () {
+    final f = warmed();
+    expect(f.accept(at(15000, 1000)), isNull);
+    expect(f.accept(at(14000, 1000)), isNull);
+    expect(f.accept(at(20000, 28)), isNotNull);
+  });
 }

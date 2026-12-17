@@ -245,4 +245,45 @@ void main() {
     expect(gains['1120069000'], 50.0); // 25% -> 75%
     expect(gains['1168064000'], 20.0); // 0% -> 20%
   });
+
+  test('conquest.db가 바뀌면 저장된 해금 칸의 행정동과 갈 수 있는 칸 여부를 다시 구한다', () async {
+    // 옛 에셋 기준으로 행정동 없음·제외 칸으로 저장된 칸
+    final int cell = resolver.cellAt(37.542, 127.052, 10);
+    await cellRepo.recordUnlockedCell(
+      cellId: cell,
+      firstAtMs: 1000,
+      source: DataSourceMode.real,
+      centerLat: 37.542,
+      centerLng: 127.052,
+      reachable: false,
+    );
+
+    await conquestService.recomputeVisitedCells();
+
+    final VisitedCell row = (await cellRepo.getAllUnlockedCells(
+      DataSourceMode.real,
+    )).single;
+    expect(row.dongCode, '1120069000');
+    expect(row.reachable, isTrue);
+  });
+
+  test('후보 행정동이 하나면 단순화한 경계 밖에 있어도 그 동으로 본다', () {
+    // 성수2가3동의 res 7 후보 칸 안이지만 경계(127.050~127.060) 밖인 점
+    const double lat = 37.5449;
+    const double lng = 127.0499;
+    final int cell = resolver.cellAt(lat, lng, 10);
+    final int parent7 = resolver.parent(cell, 7);
+    final candidates = rawConquestDb.select(
+      'SELECT dong_code FROM dong_candidate WHERE cell_res7 = ?',
+      [parent7],
+    );
+    expect(candidates.map((r) => r['dong_code']), ['1120069000']);
+
+    final DongInfo? dong = conquestDb.findDongForCell(
+      cellRes10: cell,
+      centerLat: lat,
+      centerLng: lng,
+    );
+    expect(dong?.dongCode, '1120069000');
+  });
 }
