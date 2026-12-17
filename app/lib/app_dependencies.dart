@@ -28,11 +28,36 @@ final class AppDependencies {
        sessionRepository = SessionRepository(database),
        trackPointRepository = TrackPointRepository(database),
        settingsRepository = SettingsRepository(database),
-       demoDataManager = DemoDataManager(database),
-       backupDataRepository = BackupDataRepository(database) {
+       demoDataManager = DemoDataManager(database) {
     conquestService = ConquestService(
       cellRepository: cellRepository,
       assetDb: conquestAssetDb,
+    );
+    backupDataRepository = BackupDataRepository(
+      database,
+      resolveCell: (int cell) {
+        final center = cellResolver.center(cell);
+        final r = conquestService.resolveCell(
+          cellRes10: cell,
+          centerLat: center.lat,
+          centerLng: center.lng,
+        );
+        return (
+          centerLat: center.lat,
+          centerLng: center.lng,
+          dongCode: r.dongCode,
+          reachable: r.reachable,
+        );
+      },
+      resolvePin: (double lat, double lng) {
+        final int cell = cellResolver.cellAt(lat, lng, 10);
+        final r = conquestService.resolveCell(
+          cellRes10: cell,
+          centerLat: lat,
+          centerLng: lng,
+        );
+        return (cellRes10: cell, dongCode: r.dongCode);
+      },
     );
     pinService = PinService(
       pinRepository: pinRepository,
@@ -57,9 +82,9 @@ final class AppDependencies {
   final TrackPointRepository trackPointRepository;
   final SettingsRepository settingsRepository;
   final DemoDataManager demoDataManager;
-  final BackupDataRepository backupDataRepository;
 
   late final ConquestService conquestService;
+  late final BackupDataRepository backupDataRepository;
   late final PinService pinService;
   late final OnboardingService onboardingService;
 

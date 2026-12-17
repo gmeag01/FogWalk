@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:app/data/database/app_database.dart';
 import 'package:app/data/models/data_source_mode.dart';
 import 'package:app/data/repositories/backup_data_repository.dart';
@@ -32,7 +34,12 @@ void main() {
     trackRepo = TrackPointRepository(db);
     settingsRepo = SettingsRepository(db);
     demoManager = DemoDataManager(db);
-    backupRepo = BackupDataRepository(db);
+    backupRepo = BackupDataRepository(
+      db,
+      resolveCell: (_) =>
+          (centerLat: 0.0, centerLng: 0.0, dongCode: null, reachable: true),
+      resolvePin: (_, _) => (cellRes10: 0, dongCode: null),
+    );
   });
 
   tearDown(() async {
@@ -195,57 +202,199 @@ void main() {
     expect(await settingsRepo.isDemoModeEnabled(), isTrue);
   });
 
-  test(
-    '수동 백업(REAL 전용, track_point 제외) 및 복원 병합(합집합 + 최신 updated_at 우선)',
-    () async {
-      // 기기 A 데이터 준비
+  group('백업 형식 v1 (명세 8장)', () {
+    ({double centerLat, double centerLng, String? dongCode, bool reachable})
+    resolveCell(int cell) => (
+      centerLat: 37.5,
+      centerLng: 127.0,
+      dongCode: 'D-$cell',
+      reachable: true,
+    );
+    ({int cellRes10, String? dongCode}) resolvePin(double lat, double lng) =>
+        (cellRes10: 42, dongCode: 'PIN-DONG');
+
+    BackupDataRepository backupFor(AppDatabase target) => BackupDataRepository(
+      target,
+      resolveCell: resolveCell,
+      resolvePin: resolvePin,
+    );
+
+    // 명세 8-2·8-3 예시를 그대로 옮긴 픽스처. iOS가 만든 파일도 이 꼴이다.
+    Map<String, Object?> specFixture({int formatVersion = 1}) => jsonDecode('''
+{
+  "formatVersion": $formatVersion,
+  "createdAt": 1767072011000,
+  "app": { "platform": "ios", "version": "0.1.0" },
+  "conquestDbVersion": "20261001+2026-12-20",
+  "visitedCells": [ ["8a30e1ca8b47fff", 1766889120000] ],
+  "passedCells":  [ ["8930e1ca8b7ffff", 1766889300000] ],
+  "pins": [ {
+    "id": "0b8f3c1e-5a2d-4f7e-9c11-3e2a7b6d9f00",
+    "createdAt": 1766889400000,
+    "updatedAt": 1766889455000,
+    "deleted": false,
+    "pickMethod": "SYMBOL",
+    "lat": 37.544612,
+    "lng": 127.055734,
+    "accuracyM": null,
+    "fixedAt": null,
+    "adjusted": null,
+    "placeName": "성수동 카페",
+    "memo": "창가 자리"
+  } ],
+  "sessions": [ {
+    "id": "c41d2b7a-8f6e-4a3b-9d2c-1e0f5a6b7c8d",
+    "startedAt": 1766887200000,
+    "endedAt": 1766891400000,
+    "walkDistanceM": 3820.5,
+    "walkDurationS": 3010,
+    "steps": 5120,
+    "newCells": 41,
+    "dongGains": { "1120067000": 3.2, "1120069000": 0.8 },
+    "pinCount": 2,
+    "route": "_p~iF~ps|U_ulLnnqC"
+  } ]
+}
+''') as Map<String, Object?>;
+
+    final int visitedId = int.parse('8a30e1ca8b47fff', radix: 16);
+    const String pinId = '0b8f3c1e-5a2d-4f7e-9c11-3e2a7b6d9f00';
+    const String sessionId = 'c41d2b7a-8f6e-4a3b-9d2c-1e0f5a6b7c8d';
+
+    test('명세 예시 파일을 복원하고 8-4 규칙으로 합친다', () async {
+      // 같은 칸이 더 늦은 first_at으로 이미 있음 → 이른 쪽(백업)이 남아야 한다.
       await cellRepo.recordUnlockedCell(
-        cellId: 101,
+        cellId: visitedId,
+        firstAtMs: 1766889999999,
+        source: DataSourceMode.real,
+        centerLat: 37.5,
+        centerLng: 127.0,
+      );
+      // 같은 id의 더 오래된 핀 → 백업 값으로 바뀐다.
+      await pinRepo.insertPin(
+        id: pinId,
+        source: DataSourceMode.real,
+        createdAtMs: 1766889400000,
+        pickMethod: PinPickMethod.symbol,
+        lat: 37.544612,
+        lng: 127.055734,
+        cellId: 1,
+        placeName: '옛 이름',
+        photoPath: 'pin_photos/keep.jpg',
+      );
+      // 같은 id의 탐험 기록이 이미 있음 → 건드리지 않는다.
+      await sessionRepo.upsertSession(
+        id: sessionId,
+        source: DataSourceMode.real,
+        startedAtMs: 1,
+        endedAtMs: 2,
+        steps: 7,
+      );
+
+      final RestoreMergeResult result = await backupFor(db)
+          .restoreRealBackupPayload(specFixture());
+
+      expect(result.mergedVisitedCells, 0);
+      expect(result.mergedPassedCells, 1);
+      expect(result.mergedPins, 1);
+      expect(result.mergedSessions, 0);
+
+      final VisitedCell cell = (await cellRepo.getAllUnlockedCells(
+        DataSourceMode.real,
+      )).single;
+      expect(cell.firstAt, 1766889120000);
+      expect(await cellRepo.getAllPassedCellIds(DataSourceMode.real), {
+        int.parse('8930e1ca8b7ffff', radix: 16),
+      });
+
+      final Pin pin = (await pinRepo.getPinById(pinId))!;
+      expect(pin.placeName, '성수동 카페');
+      expect(pin.memo, '창가 자리');
+      expect(pin.cellId, 42);
+      expect(pin.dongCode, 'PIN-DONG');
+      expect(pin.photoPath, 'pin_photos/keep.jpg');
+
+      final session = (await sessionRepo.getSessionWithRoute(sessionId))!;
+      expect(session.session.steps, 7);
+    });
+
+    test('빈 기기에 복원하면 칸 메타데이터를 다시 구하고 경로를 읽는다', () async {
+      final RestoreMergeResult result = await backupFor(db)
+          .restoreRealBackupPayload(specFixture());
+      expect(result.mergedVisitedCells, 1);
+      expect(result.mergedSessions, 1);
+
+      final VisitedCell cell = (await cellRepo.getAllUnlockedCells(
+        DataSourceMode.real,
+      )).single;
+      expect(cell.dongCode, 'D-$visitedId');
+
+      final session = (await sessionRepo.getSessionWithRoute(sessionId))!;
+      expect(session.routePoints, const [
+        (lat: 38.5, lng: -120.2),
+        (lat: 40.7, lng: -120.95),
+      ]);
+      expect(SessionRepository.decodeDongGains(session.session.dongGains), {
+        '1120067000': 3.2,
+        '1120069000': 0.8,
+      });
+    });
+
+    test('더 새 형식은 거절하고, 형식이 틀리면 아무것도 쓰지 않는다', () async {
+      await expectLater(
+        backupFor(db).restoreRealBackupPayload(specFixture(formatVersion: 2)),
+        throwsA(isA<BackupTooNewException>()),
+      );
+
+      final Map<String, Object?> broken = specFixture();
+      (broken['pins'] as List).add(<String, Object?>{'id': 'no-fields'});
+      await expectLater(
+        backupFor(db).restoreRealBackupPayload(broken),
+        throwsFormatException,
+      );
+      // 트랜잭션이 되돌려져 앞서 넣은 칸도 남지 않는다.
+      expect(
+        await cellRepo.getAllUnlockedCellIds(DataSourceMode.real),
+        isEmpty,
+      );
+    });
+
+    test('내보낸 파일은 명세 구조이고 다른 기기에서 그대로 복원된다', () async {
+      await cellRepo.recordUnlockedCell(
+        cellId: visitedId,
         firstAtMs: 1000,
         source: DataSourceMode.real,
-        centerLat: 37.545,
-        centerLng: 127.055,
+        centerLat: 37.5,
+        centerLng: 127.0,
         dongCode: '1120069000',
       );
       await cellRepo.recordUnlockedCell(
-        cellId: 999, // DEMO는 백업에 포함되면 안 됨
+        cellId: 999, // DEMO는 백업에 넣지 않는다
         firstAtMs: 1000,
         source: DataSourceMode.demo,
-        centerLat: 37.545,
-        centerLng: 127.055,
-      );
-      await cellRepo.recordPassedCell(
-        cellId: 201,
-        firstAtMs: 1500,
-        source: DataSourceMode.real,
+        centerLat: 37.5,
+        centerLng: 127.0,
       );
       await pinRepo.insertPin(
-        id: 'pin-shared',
+        id: 'pin-1',
         source: DataSourceMode.real,
         createdAtMs: 1000,
-        pickMethod: PinPickMethod.symbol,
-        lat: 37.545,
-        lng: 127.055,
-        cellId: 101,
-        placeName: '구버전 이름',
-        memo: '구버전 메모',
-      );
-      await pinRepo.updatePin(
-        id: 'pin-shared',
-        updatedAtMs: 5000,
-        placeName: '최신 이름',
-        memo: '최신 메모',
+        pickMethod: PinPickMethod.longPress,
+        lat: 37.1234567,
+        lng: 127.7654321,
+        cellId: 5,
       );
       await sessionRepo.upsertSession(
         id: 'sess-1',
         source: DataSourceMode.real,
         startedAtMs: 1000,
         endedAtMs: 4000,
-        walkDistanceM: 820.5,
-        steps: 1120,
-        newCells: 6,
         dongGains: const {'1120069000': 12.5},
-        updatedAtMs: 4000,
+      );
+      await sessionRepo.upsertSession(
+        id: 'sess-open', // 끝나지 않은 기록은 넣지 않는다
+        source: DataSourceMode.real,
+        startedAtMs: 5000,
       );
       await sessionRepo.saveSessionRoute(
         sessionId: 'sess-1',
@@ -256,72 +405,44 @@ void main() {
       );
 
       final Map<String, Object?> payload = await backupRepo
-          .exportRealBackupPayload(exportedAtMs: 6000);
-      expect(payload.containsKey('trackPoints'), isFalse);
-      expect((payload['visitedCells'] as List).length, 1);
+          .exportRealBackupPayload(
+            appVersion: '1.0.0',
+            conquestDbVersion: 'v1',
+            createdAtMs: 6000,
+          );
+      expect(payload['formatVersion'], 1);
+      expect(payload['createdAt'], 6000);
+      expect(payload['app'], {'platform': 'android', 'version': '1.0.0'});
+      expect(payload['visitedCells'], [
+        ['8a30e1ca8b47fff', 1000],
+      ]);
+      final Map<String, Object?> pin =
+          (payload['pins'] as List).single as Map<String, Object?>;
+      expect(pin.containsKey('cellId'), isFalse);
+      expect(pin.containsKey('dongCode'), isFalse);
+      expect(pin['lat'], 37.123457);
+      final Map<String, Object?> sess =
+          (payload['sessions'] as List).single as Map<String, Object?>;
+      expect(sess['dongGains'], {'1120069000': 12.5});
+      expect(sess['route'], isA<String>());
 
-      // 기기 B(별도 인메모리 DB)에서 충돌 포함 복원 검증
+      final List<int> file = await backupRepo.exportRealBackupFile(
+        appVersion: '1.0.0',
+        conquestDbVersion: 'v1',
+      );
       final AppDatabase dbB = AppDatabase.inMemory();
       addTearDown(dbB.close);
-      final CellRepository cellRepoB = CellRepository(dbB);
-      final PinRepository pinRepoB = PinRepository(dbB);
-      final SessionRepository sessionRepoB = SessionRepository(dbB);
-      final BackupDataRepository backupRepoB = BackupDataRepository(dbB);
-
-      await cellRepoB.recordUnlockedCell(
-        cellId: 102,
-        firstAtMs: 2000,
-        source: DataSourceMode.real,
-        centerLat: 37.546,
-        centerLng: 127.056,
-      );
-      await pinRepoB.insertPin(
-        id: 'pin-shared',
-        source: DataSourceMode.real,
-        createdAtMs: 1000,
-        pickMethod: PinPickMethod.symbol,
-        lat: 37.545,
-        lng: 127.055,
-        cellId: 101,
-        placeName: '더 오래된 이름',
-      );
-
-      final RestoreMergeResult result = await backupRepoB
-          .restoreRealBackupPayload(payload);
+      final RestoreMergeResult result = await backupFor(dbB)
+          .restoreRealBackupFile(file);
       expect(result.mergedVisitedCells, 1);
-      expect(result.mergedPassedCells, 1);
       expect(result.mergedPins, 1);
       expect(result.mergedSessions, 1);
-
-      // 합집합 확인
-      expect(await cellRepoB.getAllUnlockedCellIds(DataSourceMode.real), {
-        101,
-        102,
-      });
-      // 핀은 updated_at(5000 > 1000)이 최신인 백업 값으로 갱신됨
-      final Pin? mergedPin = await pinRepoB.getPinById('pin-shared');
-      expect(mergedPin?.placeName, '최신 이름');
-      expect(mergedPin?.memo, '최신 메모');
-
-      // 더 최신 로컬 핀(updatedAt 9000)이 있을 때 구버전 백업(5000)은 덮어쓰지 않음
-      await pinRepoB.updatePin(
-        id: 'pin-shared',
-        updatedAtMs: 9000,
-        placeName: '기기B 최신 이름',
-      );
-      final RestoreMergeResult secondMerge = await backupRepoB
-          .restoreRealBackupPayload(payload);
-      expect(secondMerge.mergedPins, 0);
-      expect((await pinRepoB.getPinById('pin-shared'))?.placeName, '기기B 최신 이름');
-
-      final ExplorationSessionWithRoute? restoredSess = await sessionRepoB
+      final restored = await SessionRepository(dbB)
           .getSessionWithRoute('sess-1');
-      expect(restoredSess, isNotNull);
-      expect(restoredSess!.routePoints.length, 2);
-      expect(
-        SessionRepository.decodeDongGains(restoredSess.session.dongGains),
-        {'1120069000': 12.5},
-      );
-    },
-  );
+      expect(restored!.routePoints, const [
+        (lat: 37.545, lng: 127.055),
+        (lat: 37.546, lng: 127.056),
+      ]);
+    });
+  });
 }

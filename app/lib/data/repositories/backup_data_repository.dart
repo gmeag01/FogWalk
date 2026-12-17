@@ -1,26 +1,54 @@
 import 'dart:convert';
+import 'dart:io' show gzip;
 
 import 'package:drift/drift.dart';
 
 import '../database/app_database.dart';
 import '../models/data_source_mode.dart';
 
-/// 설계 5-8 수동 백업·복원을 위한 로컬 DB 직렬화/병합 저장소.
+/// 복원한 해금 칸의 중심 좌표·행정동·갈 수 있는 칸 여부를 기기의 `conquest.db`로 다시 구한다 (명세 8-4 규칙 3).
+typedef RestoredCellResolver =
+    ({double centerLat, double centerLng, String? dongCode, bool reachable})
+    Function(int cellRes10);
+
+/// 복원한 핀의 res 10 칸과 행정동을 좌표로 다시 구한다 (명세 8-1: 백업에 넣지 않는 값).
+typedef RestoredPinResolver = ({int cellRes10, String? dongCode}) Function(
+  double lat,
+  double lng,
+);
+
+/// 백업의 `formatVersion`이 앱이 아는 값보다 클 때 던진다 (명세 8-4 규칙 1).
+final class BackupTooNewException implements Exception {
+  const BackupTooNewException(this.formatVersion);
+
+  final int formatVersion;
+
+  @override
+  String toString() => '앱을 업데이트해 주세요 (백업 형식 v$formatVersion)';
+}
+
+/// 명세 8장 백업 파일 형식 v1을 만들고 읽는 저장소.
 ///
-/// 규칙(설계 5-8):
-/// - 대상은 `REAL` 데이터만 포함한다 (`DEMO`, 원시 `track_point`, 사진 파일 바이너리 제외).
-/// - 복원 시 해금 칸·지나친 칸은 합집합으로 병합한다.
-/// - 핀·탐험 기록은 UUID 기준으로 합치고, 같은 항목이면 `updated_at`이 최근인 쪽을 남긴다.
+/// 대상은 `source=REAL` 행만이다. `track_point`, 사진, `settings`,
+/// 다시 계산할 수 있는 값(`dong_code`, `reachable`, 중심 좌표, 핀의 `cell_id`)은 넣지 않는다.
 class BackupDataRepository {
-  const BackupDataRepository(this._db);
+  const BackupDataRepository(
+    this._db, {
+    required this._resolveCell,
+    required this._resolvePin,
+  });
 
   static const int backupFormatVersion = 1;
 
   final AppDatabase _db;
+  final RestoredCellResolver _resolveCell;
+  final RestoredPinResolver _resolvePin;
 
-  /// 현재 기기의 `REAL` 데이터를 백업 JSON 맵으로 직렬화한다.
+  /// 현재 기기의 `REAL` 데이터를 명세 8-2 구조의 맵으로 만든다.
   Future<Map<String, Object?>> exportRealBackupPayload({
-    int? exportedAtMs,
+    required String appVersion,
+    required String conquestDbVersion,
+    int? createdAtMs,
   }) async {
     final String real = DataSourceMode.real.dbValue;
 
@@ -33,9 +61,10 @@ class BackupDataRepository {
     final List<Pin> pins = await (_db.select(
       _db.pins,
     )..where((t) => t.source.equals(real))).get();
+    // 명세 8-3: endedAt이 필수라 끝난 탐험 기록만 넣는다.
     final List<ExplorationSession> sessions = await (_db.select(
       _db.explorationSessions,
-    )..where((t) => t.source.equals(real))).get();
+    )..where((t) => t.source.equals(real) & t.endedAt.isNotNull())).get();
 
     final Set<String> sessionIds = sessions.map((s) => s.id).toSet();
     final List<SessionRoute> routes = sessionIds.isEmpty
@@ -49,74 +78,83 @@ class BackupDataRepository {
 
     return <String, Object?>{
       'formatVersion': backupFormatVersion,
-      'exportedAtMs': exportedAtMs ?? DateTime.now().millisecondsSinceEpoch,
-      'visitedCells': visited
-          .map(
-            (c) => <String, Object?>{
-              'cellId': c.cellId,
-              'firstAt': c.firstAt,
-              'dongCode': c.dongCode,
-              'reachable': c.reachable,
-              'centerLat': c.centerLat,
-              'centerLng': c.centerLng,
-            },
-          )
-          .toList(growable: false),
-      'passedCells': passed
-          .map(
-            (c) => <String, Object?>{'cellId': c.cellId, 'firstAt': c.firstAt},
-          )
-          .toList(growable: false),
-      'pins': pins
-          .map(
-            (p) => <String, Object?>{
-              'id': p.id,
-              'createdAt': p.createdAt,
-              'updatedAt': p.updatedAt,
-              'deleted': p.deleted,
-              'pickMethod': p.pickMethod,
-              'lat': p.lat,
-              'lng': p.lng,
-              'accuracyM': p.accuracyM,
-              'fixedAt': p.fixedAt,
-              'adjusted': p.adjusted,
-              'placeName': p.placeName,
-              'cellId': p.cellId,
-              'dongCode': p.dongCode,
-              'memo': p.memo,
-            },
-          )
-          .toList(growable: false),
-      'sessions': sessions
-          .map(
-            (s) => <String, Object?>{
-              'id': s.id,
-              'startedAt': s.startedAt,
-              'endedAt': s.endedAt,
-              'walkDistanceM': s.walkDistanceM,
-              'walkDurationS': s.walkDurationS,
-              'steps': s.steps,
-              'newCells': s.newCells,
-              'dongGains': s.dongGains,
-              'pinCount': s.pinCount,
-              'updatedAt': s.updatedAt,
-              'encodedRoute': routeMap[s.id],
-            },
-          )
-          .toList(growable: false),
+      'createdAt': createdAtMs ?? DateTime.now().millisecondsSinceEpoch,
+      'app': <String, Object?>{'platform': 'android', 'version': appVersion},
+      'conquestDbVersion': conquestDbVersion,
+      'visitedCells': [
+        for (final c in visited) [_cellToHex(c.cellId), c.firstAt],
+      ],
+      'passedCells': [
+        for (final c in passed) [_cellToHex(c.cellId), c.firstAt],
+      ],
+      'pins': [
+        for (final p in pins)
+          <String, Object?>{
+            'id': p.id,
+            'createdAt': p.createdAt,
+            'updatedAt': p.updatedAt,
+            'deleted': p.deleted,
+            'pickMethod': p.pickMethod,
+            'lat': _round6(p.lat),
+            'lng': _round6(p.lng),
+            'accuracyM': p.accuracyM,
+            'fixedAt': p.fixedAt,
+            'adjusted': p.adjusted,
+            'placeName': p.placeName,
+            'memo': p.memo,
+          },
+      ],
+      'sessions': [
+        for (final s in sessions)
+          <String, Object?>{
+            'id': s.id,
+            'startedAt': s.startedAt,
+            'endedAt': s.endedAt,
+            'walkDistanceM': s.walkDistanceM,
+            'walkDurationS': s.walkDurationS,
+            'steps': s.steps,
+            'newCells': s.newCells,
+            'dongGains': jsonDecode(s.dongGains),
+            'pinCount': s.pinCount,
+            if (routeMap[s.id] case final String route when route.isNotEmpty)
+              'route': route,
+          },
+      ],
     };
   }
 
-  /// 백업 JSON 문자열을 생성한다.
-  Future<String> exportRealBackupJson({int? exportedAtMs}) async {
-    final payload = await exportRealBackupPayload(exportedAtMs: exportedAtMs);
-    return jsonEncode(payload);
+  /// 명세 8-1: UTF-8 JSON을 gzip으로 압축한 백업 파일 바이트.
+  Future<List<int>> exportRealBackupFile({
+    required String appVersion,
+    required String conquestDbVersion,
+    int? createdAtMs,
+  }) async {
+    final payload = await exportRealBackupPayload(
+      appVersion: appVersion,
+      conquestDbVersion: conquestDbVersion,
+      createdAtMs: createdAtMs,
+    );
+    return gzip.encode(utf8.encode(jsonEncode(payload)));
   }
 
-  /// 백업 JSON 페이로드를 설계 5-8 복원 규칙으로 병합한다.
+  /// gzip 백업 파일을 풀어 [restoreRealBackupPayload]로 합친다.
+  Future<RestoreMergeResult> restoreRealBackupFile(List<int> bytes) {
+    final Object? decoded = jsonDecode(utf8.decode(gzip.decode(bytes)));
+    if (decoded is! Map<String, Object?>) {
+      throw const FormatException('백업 최상위가 JSON 객체가 아님');
+    }
+    return restoreRealBackupPayload(decoded);
+  }
+
+  /// 명세 8-4 규칙으로 백업을 기기 DB에 합친다. 형식이 틀리면 [FormatException],
+  /// 더 새 형식이면 [BackupTooNewException]을 던지고 기기 데이터는 그대로 둔다.
   Future<RestoreMergeResult> restoreRealBackupPayload(
     Map<String, Object?> payload,
   ) async {
+    final int version = _int(payload, 'formatVersion');
+    if (version > backupFormatVersion) {
+      throw BackupTooNewException(version);
+    }
     final String real = DataSourceMode.real.dbValue;
     int mergedVisited = 0;
     int mergedPassed = 0;
@@ -124,154 +162,125 @@ class BackupDataRepository {
     int mergedSessions = 0;
 
     await _db.transaction(() async {
-      // 1. 해금 칸: 합집합 (이미 존재하면 무시, 기존 최초 시각 유지)
-      final Object? rawVisited = payload['visitedCells'];
-      if (rawVisited is List) {
-        for (final Object? item in rawVisited) {
-          if (item is! Map) {
-            continue;
-          }
-          final VisitedCell? inserted = await _db
-              .into(_db.visitedCells)
-              .insertReturningOrNull(
-                VisitedCellsCompanion.insert(
-                  cellId: (item['cellId'] as num).toInt(),
-                  firstAt: (item['firstAt'] as num).toInt(),
-                  source: Value(real),
-                  dongCode: Value(item['dongCode'] as String?),
-                  reachable: Value((item['reachable'] as bool?) ?? true),
-                  centerLat: (item['centerLat'] as num).toDouble(),
-                  centerLng: (item['centerLng'] as num).toDouble(),
-                ),
-                mode: InsertMode.insertOrIgnore,
-              );
-          if (inserted != null) {
-            mergedVisited++;
-          }
-        }
+      // 규칙 2·3: 합집합, 같은 칸이면 이른 first_at. 메타데이터는 기기에서 다시 구한다.
+      for (final (int cellId, int firstAt) in _cellPairs(
+        payload,
+        'visitedCells',
+      )) {
+        final meta = _resolveCell(cellId);
+        final bool existed = await _exists('visited_cell', cellId, real);
+        await _db.customStatement(
+          'INSERT INTO visited_cell '
+          '(cell_id, first_at, source, dong_code, reachable, center_lat, center_lng) '
+          'VALUES (?, ?, ?, ?, ?, ?, ?) '
+          'ON CONFLICT(cell_id, source) DO UPDATE SET '
+          'first_at = MIN(first_at, excluded.first_at)',
+          [
+            cellId,
+            firstAt,
+            real,
+            meta.dongCode,
+            meta.reachable ? 1 : 0,
+            meta.centerLat,
+            meta.centerLng,
+          ],
+        );
+        if (!existed) mergedVisited++;
       }
 
-      // 2. 지나친 칸: 합집합
-      final Object? rawPassed = payload['passedCells'];
-      if (rawPassed is List) {
-        for (final Object? item in rawPassed) {
-          if (item is! Map) {
-            continue;
-          }
-          final PassedCell? inserted = await _db
-              .into(_db.passedCells)
-              .insertReturningOrNull(
-                PassedCellsCompanion.insert(
-                  cellId: (item['cellId'] as num).toInt(),
-                  firstAt: (item['firstAt'] as num).toInt(),
-                  source: Value(real),
-                ),
-                mode: InsertMode.insertOrIgnore,
-              );
-          if (inserted != null) {
-            mergedPassed++;
-          }
-        }
+      for (final (int cellId, int firstAt) in _cellPairs(
+        payload,
+        'passedCells',
+      )) {
+        final bool existed = await _exists('passed_cell', cellId, real);
+        await _db.customStatement(
+          'INSERT INTO passed_cell (cell_id, first_at, source) VALUES (?, ?, ?) '
+          'ON CONFLICT(cell_id, source) DO UPDATE SET '
+          'first_at = MIN(first_at, excluded.first_at)',
+          [cellId, firstAt, real],
+        );
+        if (!existed) mergedPassed++;
       }
 
-      // 3. 핀: UUID 기준 병합, updated_at이 최근인 쪽을 남김
-      final Object? rawPins = payload['pins'];
-      if (rawPins is List) {
-        for (final Object? item in rawPins) {
-          if (item is! Map) {
-            continue;
-          }
-          final String id = item['id'] as String;
-          final int incomingUpdatedAt = (item['updatedAt'] as num).toInt();
-          final Pin? existing = await (_db.select(
-            _db.pins,
-          )..where((t) => t.id.equals(id))).getSingleOrNull();
+      // 규칙 4: id로 합치고 updatedAt이 큰 쪽을 남긴다. 기기 사진은 유지한다.
+      for (final Map<String, Object?> item in _maps(payload, 'pins')) {
+        final String id = _string(item, 'id');
+        final int incomingUpdatedAt = _int(item, 'updatedAt');
+        final Pin? existing = await (_db.select(
+          _db.pins,
+        )..where((t) => t.id.equals(id))).getSingleOrNull();
+        if (existing != null && existing.updatedAt >= incomingUpdatedAt) {
+          continue;
+        }
 
-          if (existing != null && existing.updatedAt >= incomingUpdatedAt) {
-            continue;
-          }
+        final double lat = _double(item, 'lat');
+        final double lng = _double(item, 'lng');
+        final pinMeta = _resolvePin(lat, lng);
+        await _db
+            .into(_db.pins)
+            .insertOnConflictUpdate(
+              PinsCompanion.insert(
+                id: id,
+                source: Value(real),
+                createdAt: _int(item, 'createdAt'),
+                updatedAt: incomingUpdatedAt,
+                deleted: Value(_bool(item, 'deleted')),
+                pickMethod: _string(item, 'pickMethod'),
+                lat: lat,
+                lng: lng,
+                accuracyM: Value(_optDouble(item, 'accuracyM')),
+                fixedAt: Value(_optInt(item, 'fixedAt')),
+                adjusted: Value(_opt<bool>(item, 'adjusted')),
+                placeName: Value(_opt<String>(item, 'placeName')),
+                cellId: pinMeta.cellRes10,
+                dongCode: Value(pinMeta.dongCode),
+                memo: Value(_opt<String>(item, 'memo') ?? ''),
+                photoPath: Value(existing?.photoPath),
+              ),
+            );
+        mergedPins++;
+      }
 
+      // 규칙 5: 탐험 기록은 끝난 뒤 바뀌지 않으므로 기기에 없을 때만 넣는다.
+      for (final Map<String, Object?> item in _maps(payload, 'sessions')) {
+        final String id = _string(item, 'id');
+        final int endedAt = _int(item, 'endedAt');
+        final Object? gains = item['dongGains'];
+        if (gains is! Map) {
+          throw const FormatException('dongGains가 객체가 아님');
+        }
+        final ExplorationSession? inserted = await _db
+            .into(_db.explorationSessions)
+            .insertReturningOrNull(
+              ExplorationSessionsCompanion.insert(
+                id: id,
+                source: Value(real),
+                startedAt: _int(item, 'startedAt'),
+                endedAt: Value(endedAt),
+                walkDistanceM: Value(_double(item, 'walkDistanceM')),
+                walkDurationS: Value(_int(item, 'walkDurationS')),
+                steps: Value(_int(item, 'steps')),
+                newCells: Value(_int(item, 'newCells')),
+                dongGains: Value(jsonEncode(gains)),
+                pinCount: Value(_int(item, 'pinCount')),
+                updatedAt: endedAt,
+              ),
+              mode: InsertMode.insertOrIgnore,
+            );
+        if (inserted == null) continue;
+
+        final String? route = _opt<String>(item, 'route');
+        if (route != null && route.isNotEmpty) {
           await _db
-              .into(_db.pins)
+              .into(_db.sessionRoutes)
               .insertOnConflictUpdate(
-                PinsCompanion.insert(
-                  id: id,
-                  source: Value(real),
-                  createdAt: (item['createdAt'] as num).toInt(),
-                  updatedAt: incomingUpdatedAt,
-                  deleted: Value((item['deleted'] as bool?) ?? false),
-                  pickMethod: item['pickMethod'] as String,
-                  lat: (item['lat'] as num).toDouble(),
-                  lng: (item['lng'] as num).toDouble(),
-                  accuracyM: Value((item['accuracyM'] as num?)?.toDouble()),
-                  fixedAt: Value((item['fixedAt'] as num?)?.toInt()),
-                  adjusted: Value(item['adjusted'] as bool?),
-                  placeName: Value(item['placeName'] as String?),
-                  cellId: (item['cellId'] as num).toInt(),
-                  dongCode: Value(item['dongCode'] as String?),
-                  memo: Value((item['memo'] as String?) ?? ''),
-                  photoPath: Value(existing?.photoPath),
+                SessionRoutesCompanion.insert(
+                  sessionId: id,
+                  encodedPoints: route,
                 ),
               );
-          mergedPins++;
         }
-      }
-
-      // 4. 탐험 세션 + 경로: UUID 기준 병합, updated_at이 최근인 쪽을 남김
-      final Object? rawSessions = payload['sessions'];
-      if (rawSessions is List) {
-        for (final Object? item in rawSessions) {
-          if (item is! Map) {
-            continue;
-          }
-          final String id = item['id'] as String;
-          final int startedAt = (item['startedAt'] as num).toInt();
-          final int? endedAt = (item['endedAt'] as num?)?.toInt();
-          final int incomingUpdatedAt =
-              (item['updatedAt'] as num?)?.toInt() ?? endedAt ?? startedAt;
-
-          final ExplorationSession? existing = await (_db.select(
-            _db.explorationSessions,
-          )..where((t) => t.id.equals(id))).getSingleOrNull();
-          if (existing != null && existing.updatedAt >= incomingUpdatedAt) {
-            continue;
-          }
-
-          await _db
-              .into(_db.explorationSessions)
-              .insertOnConflictUpdate(
-                ExplorationSessionsCompanion.insert(
-                  id: id,
-                  source: Value(real),
-                  startedAt: startedAt,
-                  endedAt: Value(endedAt),
-                  walkDistanceM: Value(
-                    (item['walkDistanceM'] as num?)?.toDouble() ?? 0.0,
-                  ),
-                  walkDurationS: Value(
-                    (item['walkDurationS'] as num?)?.toInt() ?? 0,
-                  ),
-                  steps: Value((item['steps'] as num?)?.toInt() ?? 0),
-                  newCells: Value((item['newCells'] as num?)?.toInt() ?? 0),
-                  dongGains: Value((item['dongGains'] as String?) ?? '{}'),
-                  pinCount: Value((item['pinCount'] as num?)?.toInt() ?? 0),
-                  updatedAt: incomingUpdatedAt,
-                ),
-              );
-
-          final String? encodedRoute = item['encodedRoute'] as String?;
-          if (encodedRoute != null && encodedRoute.isNotEmpty) {
-            await _db
-                .into(_db.sessionRoutes)
-                .insertOnConflictUpdate(
-                  SessionRoutesCompanion.insert(
-                    sessionId: id,
-                    encodedPoints: encodedRoute,
-                  ),
-                );
-          }
-          mergedSessions++;
-        }
+        mergedSessions++;
       }
     });
 
@@ -282,4 +291,68 @@ class BackupDataRepository {
       mergedSessions: mergedSessions,
     );
   }
+
+  Future<bool> _exists(String table, int cellId, String src) async {
+    final rows = await _db
+        .customSelect(
+          'SELECT 1 FROM $table WHERE cell_id = ? AND source = ? LIMIT 1',
+          variables: [Variable.withInt(cellId), Variable.withString(src)],
+        )
+        .get();
+    return rows.isNotEmpty;
+  }
 }
+
+/// 명세 8-2: 칸 ID는 H3 표준 문자열(소문자 16진수)로 쓴다.
+String _cellToHex(int cellId) => cellId.toRadixString(16);
+
+double _round6(double v) => double.parse(v.toStringAsFixed(6));
+
+Iterable<(int, int)> _cellPairs(
+  Map<String, Object?> payload,
+  String key,
+) sync* {
+  for (final Object? pair in _list(payload, key)) {
+    if (pair is! List ||
+        pair.length != 2 ||
+        pair[0] is! String ||
+        pair[1] is! int) {
+      throw FormatException('$key 항목은 [칸 ID 문자열, first_at] 쌍이어야 함', pair);
+    }
+    final int? cellId = int.tryParse(pair[0] as String, radix: 16);
+    if (cellId == null) {
+      throw FormatException('$key의 칸 ID가 16진수가 아님', pair[0]);
+    }
+    yield (cellId, pair[1] as int);
+  }
+}
+
+List<Object?> _list(Map<String, Object?> map, String key) {
+  final Object? v = map[key];
+  if (v is List) return v;
+  throw FormatException('$key 배열이 없음');
+}
+
+Iterable<Map<String, Object?>> _maps(Map<String, Object?> map, String key) =>
+    _list(map, key).map((Object? item) {
+      if (item is Map<String, Object?>) return item;
+      throw FormatException('$key 항목이 객체가 아님', item);
+    });
+
+T? _opt<T>(Map<String, Object?> map, String key) {
+  final Object? v = map[key];
+  if (v == null || v is T) return v as T?;
+  throw FormatException('$key 형식 오류', v);
+}
+
+T _req<T>(Map<String, Object?> map, String key) =>
+    _opt<T>(map, key) ?? (throw FormatException('$key 필드가 없음'));
+
+int _int(Map<String, Object?> map, String key) => _req<int>(map, key);
+int? _optInt(Map<String, Object?> map, String key) => _opt<int>(map, key);
+double _double(Map<String, Object?> map, String key) =>
+    _req<num>(map, key).toDouble();
+double? _optDouble(Map<String, Object?> map, String key) =>
+    _opt<num>(map, key)?.toDouble();
+String _string(Map<String, Object?> map, String key) => _req<String>(map, key);
+bool _bool(Map<String, Object?> map, String key) => _req<bool>(map, key);

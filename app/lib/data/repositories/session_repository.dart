@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 
 import '../database/app_database.dart';
 import '../models/data_source_mode.dart';
+import '../models/polyline.dart';
 
 /// 탐험 세션 + 단순화 경로를 묶어 반환하는 불변 모델.
 final class ExplorationSessionWithRoute {
@@ -61,9 +62,7 @@ class SessionRepository {
     required String sessionId,
     required List<({double lat, double lng})> points,
   }) async {
-    final String encoded = jsonEncode(
-      points.map((pt) => [pt.lat, pt.lng]).toList(growable: false),
-    );
+    final String encoded = encodePolyline(points);
     await _db
         .into(_db.sessionRoutes)
         .insertOnConflictUpdate(
@@ -108,27 +107,18 @@ class SessionRepository {
     );
   }
 
-  /// 인코딩된 JSON 좌표 문자열을 불변 리스트로 파싱한다.
+  /// Encoded Polyline 문자열을 불변 좌표 리스트로 바꾼다. 형식이 틀리면 빈 리스트.
   static List<({double lat, double lng})> decodeRoutePoints(String? encoded) {
     if (encoded == null || encoded.isEmpty) {
       return const <({double lat, double lng})>[];
     }
-    final Object? decoded = jsonDecode(encoded);
-    if (decoded is! List) {
+    try {
+      return List<({double lat, double lng})>.unmodifiable(
+        decodePolyline(encoded),
+      );
+    } on FormatException {
       return const <({double lat, double lng})>[];
     }
-    final List<({double lat, double lng})> result =
-        <({double lat, double lng})>[];
-    for (final Object? item in decoded) {
-      if (item is List && item.length >= 2) {
-        final Object? lat = item[0];
-        final Object? lng = item[1];
-        if (lat is num && lng is num) {
-          result.add((lat: lat.toDouble(), lng: lng.toDouble()));
-        }
-      }
-    }
-    return List<({double lat, double lng})>.unmodifiable(result);
   }
 
   /// `dong_gains` JSON 문자열을 파싱한다.
