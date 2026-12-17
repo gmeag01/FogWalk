@@ -61,6 +61,17 @@ enum PocScenario {
   const PocScenario(this.label);
 }
 
+enum FogTonePreset {
+  standard('안개 80%', Color(0xCC152E40), Color(0x59152E40)),
+  light('안개 72%', Color(0xB81B3A4E), Color(0x471B3A4E)),
+  deep('안개 90%', Color(0xE60C1C29), Color(0x66152E40));
+
+  final String label;
+  final Color mainColor;
+  final Color passedColor;
+  const FogTonePreset(this.label, this.mainColor, this.passedColor);
+}
+
 class _PolygonSpec {
   final String id;
   final List<NLatLng> coords;
@@ -165,8 +176,6 @@ class FogPocHomePage extends StatefulWidget {
 }
 
 class _FogPocHomePageState extends State<FogPocHomePage> {
-  static const _fogColor = Color(0xE60C1C29);
-  static const _passedColor = Color(0x88152E40);
   static const _hudColor = Color(0xEB0C1C29);
   static const _hudBorder = Color(0xFF38586A);
   static const _limeAccent = Color(0xFFC2FF75);
@@ -177,6 +186,7 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
 
   PocScenario _scenario = PocScenario.defaultCluster;
   FogRenderMode _renderMode = FogRenderMode.mergedReverse;
+  FogTonePreset _fogTone = FogTonePreset.standard;
   int _fogZIndex = 5;
   bool _invertHoleWinding = false;
   bool _useViewportCulling = true;
@@ -287,7 +297,16 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
           ).expanded(1.5);
         }
 
-        final cellRings = _unlockedCells.map(HexGrid.cellRingCcw).toList();
+        final effectivePassedCells =
+            (_showPassedCells && _renderMode != FogRenderMode.brightHex)
+            ? _passedCells.where((c) => !_unlockedCells.contains(c)).toList()
+            : const <HexCell>[];
+
+        // 설계 5-5: 지나친 칸도 검은 안개에서 구멍을 뚫은 뒤 옅은 반투명 안개를 덮어야 구분된다.
+        final holeCells = effectivePassedCells.isEmpty
+            ? _unlockedCells
+            : <HexCell>{..._unlockedCells, ...effectivePassedCells};
+        final cellRings = holeCells.map(HexGrid.cellRingCcw).toList();
         final specs = <_PolygonSpec>[];
         var mergeMs = 0.0;
         var mergedCount = cellRings.length;
@@ -309,7 +328,7 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
               id: 'fog_main',
               coords: _toNLatLngs(HexGrid.koreaOuterRectCw()),
               holes: holes,
-              color: _fogColor,
+              color: _fogTone.mainColor,
               outlineWidth: 0,
               zIndex: _fogZIndex,
             ),
@@ -325,7 +344,7 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
                 id: 'fog_void_$i',
                 coords: _toNLatLngs(voidPoly.coords),
                 holes: islandHoles,
-                color: _fogColor,
+                color: _fogTone.mainColor,
                 outlineWidth: 0,
                 zIndex: _fogZIndex,
               ),
@@ -351,7 +370,7 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
               id: 'fog_simple',
               coords: _toNLatLngs(HexGrid.koreaOuterRectCw()),
               holes: holes,
-              color: _fogColor,
+              color: _fogTone.mainColor,
               outlineWidth: 0,
               zIndex: _fogZIndex,
             ),
@@ -362,7 +381,7 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
           // ① 후퇴안: 다크 지도 위 밝은 육각형 그리기
           final sw = Stopwatch()..start();
           var idx = 0;
-          for (final ring in cellRings) {
+          for (final ring in _unlockedCells.map(HexGrid.cellRingCcw)) {
             if (cullingBounds != null &&
                 !ring.any((p) => cullingBounds!.contains(p.lat, p.lng))) {
               continue;
@@ -383,27 +402,24 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
           mergeMs = sw.elapsedMicroseconds / 1000.0;
         }
 
-        if (_showPassedCells && _renderMode != FogRenderMode.brightHex) {
-          final filteredPassed = _passedCells.where(
-            (c) => !_unlockedCells.contains(c),
-          );
+        if (effectivePassedCells.isNotEmpty) {
           final passedResult = await compute(
             _runMergeInIsolate,
             _MergeTaskInput(
-              filteredPassed.map(HexGrid.cellRingCcw).toList(),
+              effectivePassedCells.map(HexGrid.cellRingCcw).toList(),
               cullingBounds,
             ),
           );
-          final passedZ = (_fogZIndex - 1).clamp(0, 100);
           for (var i = 0; i < passedResult.outerHoles.length; i++) {
             final ring = passedResult.outerHoles[i];
             specs.add(
               _PolygonSpec(
                 id: 'fog_passed_$i',
-                coords: _toNLatLngs(ring),
-                color: _passedColor,
-                outlineWidth: 0,
-                zIndex: passedZ,
+                coords: _toNLatLngs(ring, invert: !_invertHoleWinding),
+                color: _fogTone.passedColor,
+                outlineColor: const Color(0x7768DED4),
+                outlineWidth: 1,
+                zIndex: _fogZIndex,
               ),
             );
           }
@@ -830,7 +846,7 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '모드: ${_renderMode.label} | zIndex=$_fogZIndex | 스타일: $_customStyleStatus',
+                  '모드: ${_renderMode.label} | ${_fogTone.label} | z=$_fogZIndex | 스타일: $_customStyleStatus',
                   style: const TextStyle(fontSize: 11, color: Colors.white70),
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -941,6 +957,22 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
                   visualDensity: VisualDensity.compact,
                 ),
                 const SizedBox(width: 4),
+                for (final tone in FogTonePreset.values)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 4),
+                    child: ChoiceChip(
+                      label: Text(
+                        tone.label,
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                      selected: _fogTone == tone,
+                      onSelected: (_) {
+                        setState(() => _fogTone = tone);
+                        _refreshFogOverlays();
+                      },
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
                 OutlinedButton(
                   onPressed: _openCustomStyleDialog,
                   style: OutlinedButton.styleFrom(
