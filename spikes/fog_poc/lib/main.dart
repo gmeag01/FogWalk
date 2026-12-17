@@ -62,9 +62,9 @@ enum PocScenario {
 }
 
 enum FogTonePreset {
-  standard('안개 80%', Color(0xCC152E40), Color(0x59152E40)),
+  standard('안개 75%', Color(0xBF152E40), Color(0x52152E40)),
   light('안개 72%', Color(0xB81B3A4E), Color(0x471B3A4E)),
-  deep('안개 90%', Color(0xE60C1C29), Color(0x66152E40));
+  deep('안개 80%', Color(0xCC152E40), Color(0x59152E40));
 
   final String label;
   final Color mainColor;
@@ -417,8 +417,8 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
                 id: 'fog_passed_$i',
                 coords: _toNLatLngs(ring, invert: !_invertHoleWinding),
                 color: _fogTone.passedColor,
-                outlineColor: const Color(0x7768DED4),
-                outlineWidth: 1,
+                outlineColor: const Color(0xBB68DED4),
+                outlineWidth: 2,
                 zIndex: _fogZIndex,
               ),
             );
