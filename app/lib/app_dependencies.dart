@@ -94,13 +94,17 @@ final class AppDependencies {
     final AppDatabase db = AppDatabase.openLocal();
     final ConquestAssetDb conquestDb =
         await ConquestAssetDb.openAssetOrFallbackSample(cellResolver: resolver);
-    return AppDependencies(
+    final AppDependencies deps = AppDependencies(
       database: db,
       cellResolver: resolver,
       conquestAssetDb: conquestDb,
       locationChannel: FogLocationChannel(),
       permissionBridge: MethodChannelPermissionBridge(),
     );
+    if (conquestDb.wasUpdated) {
+      await deps.conquestService.recomputeVisitedCells();
+    }
+    return deps;
   }
 
   /// 위젯 테스트 및 격리된 프리뷰용 인메모리 의존성을 생성한다.

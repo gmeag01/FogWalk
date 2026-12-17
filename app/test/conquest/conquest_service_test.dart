@@ -245,4 +245,25 @@ void main() {
     expect(gains['1120069000'], 50.0); // 25% -> 75%
     expect(gains['1168064000'], 20.0); // 0% -> 20%
   });
+
+  test('conquest.db가 바뀌면 저장된 해금 칸의 행정동과 갈 수 있는 칸 여부를 다시 구한다', () async {
+    // 옛 에셋 기준으로 행정동 없음·제외 칸으로 저장된 칸
+    final int cell = resolver.cellAt(37.542, 127.052, 10);
+    await cellRepo.recordUnlockedCell(
+      cellId: cell,
+      firstAtMs: 1000,
+      source: DataSourceMode.real,
+      centerLat: 37.542,
+      centerLng: 127.052,
+      reachable: false,
+    );
+
+    await conquestService.recomputeVisitedCells();
+
+    final VisitedCell row = (await cellRepo.getAllUnlockedCells(
+      DataSourceMode.real,
+    )).single;
+    expect(row.dongCode, '1120069000');
+    expect(row.reachable, isTrue);
+  });
 }

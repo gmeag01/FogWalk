@@ -17,3 +17,5 @@ pip install -e . pytest
 pytest
 python build.py --input-dir data --output ../../app/assets/conquest/conquest.db
 ```
+
+산출물은 `conquest.db`와 `conquest.version` 두 개다. `conquest.version`에는 `meta.version` 값 한 줄만 적는다. 앱은 이 파일로 새 에셋인지 판단한다(명세 4-3).
