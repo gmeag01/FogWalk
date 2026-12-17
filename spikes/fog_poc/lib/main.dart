@@ -447,162 +447,173 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Stack(
-        children: [
-          // 1. 네이버 지도 + 역안개 오버레이
-          Positioned.fill(
-            child: NaverMap(
-              options: NaverMapViewOptions(
-                initialCameraPosition: const NCameraPosition(
-                  target: NLatLng(HexGrid.anchorLat, HexGrid.anchorLng),
-                  zoom: 15.2,
-                ),
-                mapType: _mapType,
-                nightModeEnable: _nightMode,
-                customStyleId: _customStyleId,
-                indoorEnable: false,
-                consumeSymbolTapEvents: true,
-                rotationGesturesEnable: true,
-              ),
-              onMapReady: _onMapReady,
-              onMapLongTapped: (point, latLng) {
-                setState(() {
-                  _lastTapLog =
-                      '롱탭(#9): ${latLng.latitude.toStringAsFixed(5)}, '
-                      '${latLng.longitude.toStringAsFixed(5)}';
-                });
-                _addPinAt(latLng, '롱탭 핀');
-              },
-              onSymbolTapped: (symbol) {
-                setState(() {
-                  _lastTapLog = '심볼탭(#9): ${symbol.caption}';
-                });
-              },
-              onCustomStyleLoaded: () {
-                if (mounted) {
-                  setState(() => _customStyleStatus = '커스텀 스타일 로드 성공 (#3)');
-                }
-              },
-              onCustomStyleLoadFailed: (ex) {
-                if (mounted) {
-                  setState(() => _customStyleStatus = '실패(#3): $ex');
-                }
-              },
-            ),
-          ),
-
-          // 2. 상단 HUD + 접이식 PoC 컨트롤 패널
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _buildTopHud(),
-                  const SizedBox(height: 6),
-                  if (_panelExpanded) _buildPocControlPanel(),
-                  ValueListenableBuilder<String?>(
-                    valueListenable: sdkAuthError,
-                    builder: (context, authErr, _) {
-                      if (hasClientIdConfigured && authErr == null) {
-                        return const SizedBox.shrink();
-                      }
-                      return _buildAuthWarningBanner(authErr);
-                    },
+      body: SizedBox.expand(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // 1. 네이버 지도 + 역안개 오버레이
+            Positioned.fill(
+              child: NaverMap(
+                options: NaverMapViewOptions(
+                  initialCameraPosition: const NCameraPosition(
+                    target: NLatLng(HexGrid.anchorLat, HexGrid.anchorLng),
+                    zoom: 15.2,
                   ),
-                ],
-              ),
-            ),
-          ),
-
-          // 3. 좌하단 탭 이벤트 로그 (#9 검증용)
-          Positioned(
-            left: 12,
-            bottom: 92,
-            right: 84,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: const Color(0xD90F172A),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.white24),
-              ),
-              child: Text(
-                _lastTapLog,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12, color: Colors.white),
-              ),
-            ),
-          ),
-
-          // 4. 우측 하단 엄지 영역: 핀+ / + / −
-          Positioned(
-            right: 12,
-            bottom: 92,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                FloatingActionButton.small(
-                  heroTag: 'pin_add',
-                  onPressed: () async {
-                    await _addPinAt(_currentTarget, '현재화면 핀');
-                    if (mounted) {
-                      setState(() {
-                        _lastTapLog = '핀 추가됨 (zIndex 50, 안개 위 표시 확인)';
-                      });
-                    }
-                  },
-                  child: const Icon(Icons.add_location_alt),
+                  mapType: _mapType,
+                  nightModeEnable: _nightMode,
+                  customStyleId: _customStyleId,
+                  indoorEnable: false,
+                  consumeSymbolTapEvents: true,
+                  rotationGesturesEnable: true,
                 ),
-                const SizedBox(height: 8),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: const Color(0xE60F172A),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: Colors.white24),
-                  ),
+                onMapReady: _onMapReady,
+                onMapLongTapped: (point, latLng) {
+                  setState(() {
+                    _lastTapLog =
+                        '롱탭(#9): ${latLng.latitude.toStringAsFixed(5)}, '
+                        '${latLng.longitude.toStringAsFixed(5)}';
+                  });
+                  _addPinAt(latLng, '롱탭 핀');
+                },
+                onSymbolTapped: (symbol) {
+                  setState(() {
+                    _lastTapLog = '심볼탭(#9): ${symbol.caption}';
+                  });
+                },
+                onCustomStyleLoaded: () {
+                  if (mounted) {
+                    setState(() => _customStyleStatus = '커스텀 스타일 로드 성공 (#3)');
+                  }
+                },
+                onCustomStyleLoadFailed: (ex) {
+                  if (mounted) {
+                    setState(() => _customStyleStatus = '실패(#3): $ex');
+                  }
+                },
+              ),
+            ),
+
+            // 2. 상단 HUD + 접이식 PoC 컨트롤 패널
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
                   child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      IconButton(
-                        onPressed: () => _zoomBy(1.0),
-                        icon: const Icon(Icons.add, size: 20),
-                        tooltip: '확대',
-                      ),
-                      const Divider(height: 1, color: Colors.white24),
-                      IconButton(
-                        onPressed: () => _zoomBy(-1.0),
-                        icon: const Icon(Icons.remove, size: 20),
-                        tooltip: '축소',
+                      _buildTopHud(),
+                      const SizedBox(height: 6),
+                      if (_panelExpanded) _buildPocControlPanel(),
+                      ValueListenableBuilder<String?>(
+                        valueListenable: sdkAuthError,
+                        builder: (context, authErr, _) {
+                          if (hasClientIdConfigured && authErr == null) {
+                            return const SizedBox.shrink();
+                          }
+                          return _buildAuthWarningBanner(authErr);
+                        },
                       ),
                     ],
                   ),
                 ),
-              ],
+              ),
             ),
-          ),
 
-          // 5. 하단 중앙: 걸음 시뮬레이션 버튼
-          Positioned(
-            left: 16,
-            right: 16,
-            bottom: 20,
-            child: SafeArea(
-              top: false,
-              child: Row(
+            // 3. 좌하단 탭 이벤트 로그 (#9 검증용)
+            Positioned(
+              left: 12,
+              bottom: 92,
+              right: 84,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xD90F172A),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.white24),
+                ),
+                child: Text(
+                  _lastTapLog,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, color: Colors.white),
+                ),
+              ),
+            ),
+
+            // 4. 우측 하단 엄지 영역: 핀+ / + / −
+            Positioned(
+              right: 12,
+              bottom: 92,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: _walkOneMoreCell,
-                      icon: const Icon(Icons.directions_walk),
-                      label: Text('걸어서 1칸 해금 (총 ${_unlockedCells.length}칸)'),
+                  FloatingActionButton.small(
+                    heroTag: 'pin_add',
+                    onPressed: () async {
+                      await _addPinAt(_currentTarget, '현재화면 핀');
+                      if (mounted) {
+                        setState(() {
+                          _lastTapLog = '핀 추가됨 (zIndex 50, 안개 위 표시 확인)';
+                        });
+                      }
+                    },
+                    child: const Icon(Icons.add_location_alt),
+                  ),
+                  const SizedBox(height: 8),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: const Color(0xE60F172A),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: Colors.white24),
+                    ),
+                    child: Column(
+                      children: [
+                        IconButton(
+                          onPressed: () => _zoomBy(1.0),
+                          icon: const Icon(Icons.add, size: 20),
+                          tooltip: '확대',
+                        ),
+                        const Divider(height: 1, color: Colors.white24),
+                        IconButton(
+                          onPressed: () => _zoomBy(-1.0),
+                          icon: const Icon(Icons.remove, size: 20),
+                          tooltip: '축소',
+                        ),
+                      ],
                     ),
                   ),
                 ],
               ),
             ),
-          ),
-        ],
+
+            // 5. 하단 중앙: 걸음 시뮬레이션 버튼
+            Positioned(
+              left: 16,
+              right: 16,
+              bottom: 20,
+              child: SafeArea(
+                top: false,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: _walkOneMoreCell,
+                        icon: const Icon(Icons.directions_walk),
+                        label: Text('걸어서 1칸 해금 (총 ${_unlockedCells.length}칸)'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
