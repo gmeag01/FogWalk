@@ -1,0 +1,2 @@
+# 네이버 지도 SDK Client ID (실제 값은 local.properties에만 두고 커밋하지 않는다)
+NAVER_MAP_CLIENT_ID=

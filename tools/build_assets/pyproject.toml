@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fogwalk-build-assets"
+version = "0.1.0"
+description = "FogWalk conquest.db 에셋 빌드 스크립트"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "h3>=4",
+    "osmium",
+    "shapely",
+]
+
+[tool.setuptools]
+py-modules = ["build"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
