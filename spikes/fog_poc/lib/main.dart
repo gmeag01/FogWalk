@@ -61,17 +61,6 @@ enum PocScenario {
   const PocScenario(this.label);
 }
 
-enum FogTonePreset {
-  standard('안개 75%', Color(0xBF152E40), Color(0x52152E40)),
-  light('안개 72%', Color(0xB81B3A4E), Color(0x471B3A4E)),
-  deep('안개 80%', Color(0xCC152E40), Color(0x59152E40));
-
-  final String label;
-  final Color mainColor;
-  final Color passedColor;
-  const FogTonePreset(this.label, this.mainColor, this.passedColor);
-}
-
 class _PolygonSpec {
   final String id;
   final List<NLatLng> coords;
@@ -186,7 +175,7 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
 
   PocScenario _scenario = PocScenario.defaultCluster;
   FogRenderMode _renderMode = FogRenderMode.mergedReverse;
-  FogTonePreset _fogTone = FogTonePreset.standard;
+  bool _useInkBase = false;
   int _fogZIndex = 5;
   bool _invertHoleWinding = false;
   bool _useViewportCulling = true;
@@ -201,9 +190,10 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
   final List<NMarker> _pinMarkers = [];
   final Map<String, NPolygonOverlay> _activeFogPolygons = {};
   final Map<String, _PolygonSpec> _activeFogSpecs = {};
+  final List<String> _activeSpecOrder = [];
   String? _lastRenderSignature;
 
-  // 카메라·통계·탭 상태는 ValueNotifier로 분리해 NaverMap 위젯 리빌드를 차단한다.
+  // 카메라·통계·탭·농도 상태는 ValueNotifier로 분리해 NaverMap 위젯 리빌드를 차단한다.
   final ValueNotifier<double> _zoomNotifier = ValueNotifier<double>(15.2);
   final ValueNotifier<({double mergeMs, int cellCount, int overlayCount})>
   _statsNotifier = ValueNotifier((mergeMs: 0.0, cellCount: 0, overlayCount: 0));
@@ -211,6 +201,17 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
   final ValueNotifier<String> _tapLogNotifier = ValueNotifier<String>(
     '지도 롱탭 또는 심볼 탭 테스트(#9)',
   );
+  final ValueNotifier<double> _fogOpacityNotifier = ValueNotifier<double>(0.75);
+  final ValueNotifier<double> _passedOpacityNotifier = ValueNotifier<double>(
+    0.32,
+  );
+
+  Color get _baseFogRgb =>
+      _useInkBase ? const Color(0xFF0C1C29) : const Color(0xFF152E40);
+  Color get _currentMainFogColor =>
+      _baseFogRgb.withValues(alpha: _fogOpacityNotifier.value);
+  Color get _currentPassedFogColor =>
+      _baseFogRgb.withValues(alpha: _passedOpacityNotifier.value);
 
   NLatLng _currentTarget = const NLatLng(HexGrid.anchorLat, HexGrid.anchorLng);
   String _customStyleStatus = '미적용';
@@ -234,6 +235,8 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
     _statsNotifier.dispose();
     _unlockedCountNotifier.dispose();
     _tapLogNotifier.dispose();
+    _fogOpacityNotifier.dispose();
+    _passedOpacityNotifier.dispose();
     super.dispose();
   }
 
@@ -328,7 +331,7 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
               id: 'fog_main',
               coords: _toNLatLngs(HexGrid.koreaOuterRectCw()),
               holes: holes,
-              color: _fogTone.mainColor,
+              color: _currentMainFogColor,
               outlineWidth: 0,
               zIndex: _fogZIndex,
             ),
@@ -344,7 +347,7 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
                 id: 'fog_void_$i',
                 coords: _toNLatLngs(voidPoly.coords),
                 holes: islandHoles,
-                color: _fogTone.mainColor,
+                color: _currentMainFogColor,
                 outlineWidth: 0,
                 zIndex: _fogZIndex,
               ),
@@ -370,7 +373,7 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
               id: 'fog_simple',
               coords: _toNLatLngs(HexGrid.koreaOuterRectCw()),
               holes: holes,
-              color: _fogTone.mainColor,
+              color: _currentMainFogColor,
               outlineWidth: 0,
               zIndex: _fogZIndex,
             ),
@@ -416,7 +419,7 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
               _PolygonSpec(
                 id: 'fog_passed_$i',
                 coords: _toNLatLngs(ring, invert: !_invertHoleWinding),
-                color: _fogTone.passedColor,
+                color: _currentPassedFogColor,
                 outlineColor: const Color(0xBB68DED4),
                 outlineWidth: 2,
                 zIndex: _fogZIndex,
@@ -487,6 +490,9 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
             }
           }
 
+          _activeSpecOrder
+            ..clear()
+            ..addAll(specs.map((s) => s.id));
           _lastRenderSignature = nextRenderSignature;
         }
 
@@ -498,6 +504,49 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
       } while (_pendingRefresh && mounted);
     } finally {
       _isRendering = false;
+    }
+  }
+
+  /// 슬라이더 조작 시 재병합 없이 기존 폴리곤의 색상만 즉시 교체한다.
+  void _applyLiveFogColors() {
+    final mainColor = _currentMainFogColor;
+    final passedColor = _currentPassedFogColor;
+
+    for (final entry in _activeFogPolygons.entries) {
+      final id = entry.key;
+      final overlay = entry.value;
+      final prevSpec = _activeFogSpecs[id];
+      if (prevSpec == null) continue;
+
+      final Color? nextColor;
+      if (id == 'fog_main' ||
+          id == 'fog_simple' ||
+          id.startsWith('fog_void_')) {
+        nextColor = mainColor;
+      } else if (id.startsWith('fog_passed_')) {
+        nextColor = passedColor;
+      } else {
+        nextColor = null;
+      }
+      if (nextColor == null || prevSpec.color == nextColor) continue;
+
+      overlay.setColor(nextColor);
+      _activeFogSpecs[id] = _PolygonSpec(
+        id: prevSpec.id,
+        coords: prevSpec.coords,
+        holes: prevSpec.holes,
+        color: nextColor,
+        outlineColor: prevSpec.outlineColor,
+        outlineWidth: prevSpec.outlineWidth,
+        zIndex: prevSpec.zIndex,
+      );
+    }
+
+    if (_activeSpecOrder.isNotEmpty) {
+      _lastRenderSignature = _activeSpecOrder
+          .map((id) => _activeFogSpecs[id]?.signature)
+          .whereType<String>()
+          .join(';;');
     }
   }
 
@@ -845,10 +894,23 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
                       ),
                 ),
                 const SizedBox(height: 2),
-                Text(
-                  '모드: ${_renderMode.label} | ${_fogTone.label} | z=$_fogZIndex | 스타일: $_customStyleStatus',
-                  style: const TextStyle(fontSize: 11, color: Colors.white70),
-                  overflow: TextOverflow.ellipsis,
+                ValueListenableBuilder<double>(
+                  valueListenable: _fogOpacityNotifier,
+                  builder: (context, fogAlpha, _) =>
+                      ValueListenableBuilder<double>(
+                        valueListenable: _passedOpacityNotifier,
+                        builder: (context, passedAlpha, _) => Text(
+                          '모드: ${_renderMode.label} | '
+                          '안개 ${(fogAlpha * 100).round()}% · '
+                          '지나친 ${(passedAlpha * 100).round()}% | '
+                          'z=$_fogZIndex | $_customStyleStatus',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: Colors.white70,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
                 ),
               ],
             ),
@@ -957,22 +1019,16 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
                   visualDensity: VisualDensity.compact,
                 ),
                 const SizedBox(width: 4),
-                for (final tone in FogTonePreset.values)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 4),
-                    child: ChoiceChip(
-                      label: Text(
-                        tone.label,
-                        style: const TextStyle(fontSize: 11),
-                      ),
-                      selected: _fogTone == tone,
-                      onSelected: (_) {
-                        setState(() => _fogTone = tone);
-                        _refreshFogOverlays();
-                      },
-                      visualDensity: VisualDensity.compact,
-                    ),
-                  ),
+                FilterChip(
+                  label: const Text('ink톤', style: TextStyle(fontSize: 11)),
+                  selected: _useInkBase,
+                  onSelected: (v) {
+                    setState(() => _useInkBase = v);
+                    _applyLiveFogColors();
+                  },
+                  visualDensity: VisualDensity.compact,
+                ),
+                const SizedBox(width: 4),
                 OutlinedButton(
                   onPressed: _openCustomStyleDialog,
                   style: OutlinedButton.styleFrom(
@@ -984,8 +1040,78 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
               ],
             ),
           ),
+          const SizedBox(height: 4),
+          SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 3,
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+              overlayShape: const RoundSliderOverlayShape(overlayRadius: 13),
+              activeTrackColor: _limeAccent,
+              thumbColor: _limeAccent,
+              inactiveTrackColor: _hudBorder,
+            ),
+            child: Column(
+              children: [
+                _buildOpacitySliderRow(
+                  label: '안개',
+                  notifier: _fogOpacityNotifier,
+                  min: 0.30,
+                  max: 0.98,
+                  divisions: 68,
+                ),
+                _buildOpacitySliderRow(
+                  label: '지나친',
+                  notifier: _passedOpacityNotifier,
+                  min: 0.10,
+                  max: 0.70,
+                  divisions: 60,
+                ),
+              ],
+            ),
+          ),
         ],
       ),
+    );
+  }
+
+  Widget _buildOpacitySliderRow({
+    required String label,
+    required ValueNotifier<double> notifier,
+    required double min,
+    required double max,
+    required int divisions,
+  }) {
+    return ValueListenableBuilder<double>(
+      valueListenable: notifier,
+      builder: (context, value, _) {
+        final pct = (value * 100).round();
+        return SizedBox(
+          height: 28,
+          child: Row(
+            children: [
+              SizedBox(
+                width: 68,
+                child: Text(
+                  '$label $pct%',
+                  style: const TextStyle(fontSize: 11, color: Colors.white),
+                ),
+              ),
+              Expanded(
+                child: Slider(
+                  value: value,
+                  min: min,
+                  max: max,
+                  divisions: divisions,
+                  onChanged: (next) {
+                    notifier.value = next;
+                    _applyLiveFogColors();
+                  },
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
