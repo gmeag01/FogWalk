@@ -90,6 +90,8 @@ final class AppDependencies {
 
   /// 프로덕션 로컬 SQLite DB와 `conquest.db` 에셋(없으면 샘플 인메모리 DB)으로 초기화한다.
   static Future<AppDependencies> initializeLocal() async {
+    // shortcut: H3가 아닌 격자 칸 ID라 실제 conquest.db와 맞지 않고, 이 ID가 visited_cell·pin에 저장된다.
+    // 12. 21. PoC 회의에서 H3 구현(h3_flutter 등)을 정하면 바꾸고, 그 전 기록은 지운다.
     const CellHierarchyResolver resolver = GridCellHierarchyResolver();
     final AppDatabase db = AppDatabase.openLocal();
     final ConquestAssetDb conquestDb =
