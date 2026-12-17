@@ -61,6 +61,77 @@ enum PocScenario {
   const PocScenario(this.label);
 }
 
+class _PolygonSpec {
+  final String id;
+  final List<NLatLng> coords;
+  final List<List<NLatLng>> holes;
+  final Color color;
+  final Color outlineColor;
+  final double outlineWidth;
+  final int zIndex;
+  final String signature;
+
+  _PolygonSpec({
+    required this.id,
+    required this.coords,
+    this.holes = const [],
+    required this.color,
+    this.outlineColor = Colors.black,
+    this.outlineWidth = 0,
+    required this.zIndex,
+  }) : signature = _buildSignature(
+         id: id,
+         coords: coords,
+         holes: holes,
+         color: color,
+         outlineColor: outlineColor,
+         outlineWidth: outlineWidth,
+         zIndex: zIndex,
+       );
+
+  static String _buildSignature({
+    required String id,
+    required List<NLatLng> coords,
+    required List<List<NLatLng>> holes,
+    required Color color,
+    required Color outlineColor,
+    required double outlineWidth,
+    required int zIndex,
+  }) {
+    final buf = StringBuffer()
+      ..write(id)
+      ..write('|c=')
+      ..write(color.toARGB32())
+      ..write('|oc=')
+      ..write(outlineColor.toARGB32())
+      ..write('|ow=')
+      ..write(outlineWidth)
+      ..write('|z=')
+      ..write(zIndex)
+      ..write('|p=');
+    _appendRing(buf, coords);
+    buf
+      ..write('|h=')
+      ..write(holes.length);
+    for (final hole in holes) {
+      buf.write(':');
+      _appendRing(buf, hole);
+    }
+    return buf.toString();
+  }
+
+  static void _appendRing(StringBuffer buf, List<NLatLng> ring) {
+    buf.write(ring.length);
+    for (final pt in ring) {
+      buf
+        ..write(',')
+        ..write(pt.latitude.toStringAsFixed(6))
+        ..write('/')
+        ..write(pt.longitude.toStringAsFixed(6));
+    }
+  }
+}
+
 class _MergeTaskInput {
   final List<List<GeoPoint>> rings;
   final GeoBounds? bounds;
@@ -94,6 +165,12 @@ class FogPocHomePage extends StatefulWidget {
 }
 
 class _FogPocHomePageState extends State<FogPocHomePage> {
+  static const _fogColor = Color(0xE60C1C29);
+  static const _passedColor = Color(0x88152E40);
+  static const _hudColor = Color(0xEB0C1C29);
+  static const _hudBorder = Color(0xFF38586A);
+  static const _limeAccent = Color(0xFFC2FF75);
+
   NaverMapController? _controller;
   StreamSubscription<OnCameraChangedParams>? _cameraSub;
   Timer? _debounceTimer;
@@ -112,43 +189,51 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
   late Set<HexCell> _unlockedCells;
   late Set<HexCell> _passedCells;
   final List<NMarker> _pinMarkers = [];
-  final Set<NOverlayInfo> _fogOverlayInfos = {};
+  final Map<String, NPolygonOverlay> _activeFogPolygons = {};
+  final Map<String, _PolygonSpec> _activeFogSpecs = {};
+  String? _lastRenderSignature;
 
-  double _currentZoom = 15.0;
+  // 카메라·통계·탭 상태는 ValueNotifier로 분리해 NaverMap 위젯 리빌드를 차단한다.
+  final ValueNotifier<double> _zoomNotifier = ValueNotifier<double>(15.2);
+  final ValueNotifier<({double mergeMs, int cellCount, int overlayCount})>
+  _statsNotifier = ValueNotifier((mergeMs: 0.0, cellCount: 0, overlayCount: 0));
+  final ValueNotifier<int> _unlockedCountNotifier = ValueNotifier<int>(0);
+  final ValueNotifier<String> _tapLogNotifier = ValueNotifier<String>(
+    '지도 롱탭 또는 심볼 탭 테스트(#9)',
+  );
+
   NLatLng _currentTarget = const NLatLng(HexGrid.anchorLat, HexGrid.anchorLng);
-  double _lastMergeMs = 0.0;
-  int _lastMergedCellCount = 0;
-  int _lastOverlayCount = 0;
-  String _lastTapLog = '지도 롱탭 또는 심볼 탭 테스트(#9)';
   String _customStyleStatus = '미적용';
   int _walkStep = 0;
   bool _isRendering = false;
+  bool _pendingRefresh = false;
 
   @override
   void initState() {
     super.initState();
     _unlockedCells = HexGrid.generateDefaultCells();
     _passedCells = HexGrid.generatePassedCells();
+    _unlockedCountNotifier.value = _unlockedCells.length;
   }
 
   @override
   void dispose() {
     _debounceTimer?.cancel();
     _cameraSub?.cancel();
+    _zoomNotifier.dispose();
+    _statsNotifier.dispose();
+    _unlockedCountNotifier.dispose();
+    _tapLogNotifier.dispose();
     super.dispose();
   }
 
   void _onMapReady(NaverMapController controller) {
     _controller = controller;
     _cameraSub = controller.nowCameraPositionStream.listen((event) {
-      if (mounted) {
-        setState(() {
-          _currentZoom = event.position.zoom;
-          _currentTarget = event.position.target;
-        });
-      }
+      _zoomNotifier.value = event.position.zoom;
+      _currentTarget = event.position.target;
       if (event.isIdle) {
-        _scheduleFogRefresh();
+        _scheduleFogRefresh(delayMs: 300);
       }
     });
     _addDefaultMarkers();
@@ -169,163 +254,253 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
     await controller.addOverlay(marker);
   }
 
-  void _scheduleFogRefresh() {
+  void _scheduleFogRefresh({int delayMs = 300}) {
     _debounceTimer?.cancel();
     _debounceTimer = Timer(
-      const Duration(milliseconds: 300),
+      Duration(milliseconds: delayMs),
       _refreshFogOverlays,
     );
   }
 
   Future<void> _refreshFogOverlays() async {
     final controller = _controller;
-    if (controller == null || _isRendering) return;
+    if (controller == null) return;
+    if (_isRendering) {
+      // 빠른 연속 해금이나 카메라 정지 이벤트가 겹칠 때 최신 상태를 1회 더 반영한다.
+      _pendingRefresh = true;
+      return;
+    }
     _isRendering = true;
 
     try {
-      GeoBounds? cullingBounds;
-      if (_useViewportCulling) {
-        final raw = await controller.getContentBounds();
-        cullingBounds = GeoBounds(
-          south: raw.southWest.latitude,
-          west: raw.southWest.longitude,
-          north: raw.northEast.latitude,
-          east: raw.northEast.longitude,
-        ).expanded(1.5);
-      }
+      do {
+        _pendingRefresh = false;
 
-      final cellRings = _unlockedCells.map(HexGrid.cellRingCcw).toList();
-      final nextOverlays = <NAddableOverlay>{};
-      var mergeMs = 0.0;
-      var mergedCount = cellRings.length;
+        GeoBounds? cullingBounds;
+        if (_useViewportCulling) {
+          final raw = await controller.getContentBounds();
+          cullingBounds = GeoBounds(
+            south: raw.southWest.latitude,
+            west: raw.southWest.longitude,
+            north: raw.northEast.latitude,
+            east: raw.northEast.longitude,
+          ).expanded(1.5);
+        }
 
-      if (_renderMode == FogRenderMode.mergedReverse) {
-        final result = await compute(
-          _runMergeInIsolate,
-          _MergeTaskInput(cellRings, cullingBounds),
-        );
-        mergeMs = result.elapsedMillis;
-        mergedCount = result.mergedCellCount;
+        final cellRings = _unlockedCells.map(HexGrid.cellRingCcw).toList();
+        final specs = <_PolygonSpec>[];
+        var mergeMs = 0.0;
+        var mergedCount = cellRings.length;
 
-        final holes = result.outerHoles
-            .map((ring) => _toNLatLngs(ring, invert: _invertHoleWinding))
-            .toList();
+        if (_renderMode == FogRenderMode.mergedReverse) {
+          final result = await compute(
+            _runMergeInIsolate,
+            _MergeTaskInput(cellRings, cullingBounds),
+          );
+          mergeMs = result.elapsedMillis;
+          mergedCount = result.mergedCellCount;
 
-        final mainFog = NPolygonOverlay(
-          id: 'fog_main',
-          coords: _toNLatLngs(HexGrid.koreaOuterRectCw()),
-          holes: holes,
-          color: const Color(0xDF0F172A),
-          outlineWidth: 0,
-        )..setGlobalZIndex(_fogZIndex);
-        nextOverlays.add(mainFog);
-
-        for (var i = 0; i < result.voidPolygons.length; i++) {
-          final voidPoly = result.voidPolygons[i];
-          final islandHoles = voidPoly.islandHoles
+          final holes = result.outerHoles
               .map((ring) => _toNLatLngs(ring, invert: _invertHoleWinding))
               .toList();
-          final overlay = NPolygonOverlay(
-            id: 'fog_void_$i',
-            coords: _toNLatLngs(voidPoly.coords),
-            holes: islandHoles,
-            color: const Color(0xDF0F172A),
-            outlineWidth: 0,
-          )..setGlobalZIndex(_fogZIndex);
-          nextOverlays.add(overlay);
-        }
-      } else if (_renderMode == FogRenderMode.simpleReverse) {
-        final sw = Stopwatch()..start();
-        final filtered = cullingBounds == null
-            ? cellRings
-            : cellRings
-                  .where(
-                    (ring) =>
-                        ring.any((p) => cullingBounds!.contains(p.lat, p.lng)),
-                  )
-                  .toList();
-        mergedCount = filtered.length;
-        final holes = filtered
-            .map((ring) => _toNLatLngs(ring, invert: _invertHoleWinding))
-            .toList();
-        final mainFog = NPolygonOverlay(
-          id: 'fog_simple',
-          coords: _toNLatLngs(HexGrid.koreaOuterRectCw()),
-          holes: holes,
-          color: const Color(0xDF0F172A),
-          outlineWidth: 0,
-        )..setGlobalZIndex(_fogZIndex);
-        nextOverlays.add(mainFog);
-        sw.stop();
-        mergeMs = sw.elapsedMicroseconds / 1000.0;
-      } else {
-        // ① 후퇴안: 다크 지도 위 밝은 육각형 그리기
-        final sw = Stopwatch()..start();
-        var idx = 0;
-        for (final ring in cellRings) {
-          if (cullingBounds != null &&
-              !ring.any((p) => cullingBounds!.contains(p.lat, p.lng))) {
-            continue;
+
+          specs.add(
+            _PolygonSpec(
+              id: 'fog_main',
+              coords: _toNLatLngs(HexGrid.koreaOuterRectCw()),
+              holes: holes,
+              color: _fogColor,
+              outlineWidth: 0,
+              zIndex: _fogZIndex,
+            ),
+          );
+
+          for (var i = 0; i < result.voidPolygons.length; i++) {
+            final voidPoly = result.voidPolygons[i];
+            final islandHoles = voidPoly.islandHoles
+                .map((ring) => _toNLatLngs(ring, invert: _invertHoleWinding))
+                .toList();
+            specs.add(
+              _PolygonSpec(
+                id: 'fog_void_$i',
+                coords: _toNLatLngs(voidPoly.coords),
+                holes: islandHoles,
+                color: _fogColor,
+                outlineWidth: 0,
+                zIndex: _fogZIndex,
+              ),
+            );
           }
-          final hexOverlay = NPolygonOverlay(
-            id: 'bright_hex_${idx++}',
-            coords: _toNLatLngs(ring),
-            color: const Color(0x5534D399),
-            outlineColor: const Color(0xAA38BDF8),
-            outlineWidth: 1,
-          )..setGlobalZIndex(_fogZIndex);
-          nextOverlays.add(hexOverlay);
+        } else if (_renderMode == FogRenderMode.simpleReverse) {
+          final sw = Stopwatch()..start();
+          final filtered = cullingBounds == null
+              ? cellRings
+              : cellRings
+                    .where(
+                      (ring) => ring.any(
+                        (p) => cullingBounds!.contains(p.lat, p.lng),
+                      ),
+                    )
+                    .toList();
+          mergedCount = filtered.length;
+          final holes = filtered
+              .map((ring) => _toNLatLngs(ring, invert: _invertHoleWinding))
+              .toList();
+          specs.add(
+            _PolygonSpec(
+              id: 'fog_simple',
+              coords: _toNLatLngs(HexGrid.koreaOuterRectCw()),
+              holes: holes,
+              color: _fogColor,
+              outlineWidth: 0,
+              zIndex: _fogZIndex,
+            ),
+          );
+          sw.stop();
+          mergeMs = sw.elapsedMicroseconds / 1000.0;
+        } else {
+          // ① 후퇴안: 다크 지도 위 밝은 육각형 그리기
+          final sw = Stopwatch()..start();
+          var idx = 0;
+          for (final ring in cellRings) {
+            if (cullingBounds != null &&
+                !ring.any((p) => cullingBounds!.contains(p.lat, p.lng))) {
+              continue;
+            }
+            specs.add(
+              _PolygonSpec(
+                id: 'bright_hex_${idx++}',
+                coords: _toNLatLngs(ring),
+                color: const Color(0x5534D399),
+                outlineColor: const Color(0xAA38BDF8),
+                outlineWidth: 1,
+                zIndex: _fogZIndex,
+              ),
+            );
+          }
+          mergedCount = idx;
+          sw.stop();
+          mergeMs = sw.elapsedMicroseconds / 1000.0;
         }
-        mergedCount = idx;
-        sw.stop();
-        mergeMs = sw.elapsedMicroseconds / 1000.0;
-      }
 
-      if (_showPassedCells && _renderMode != FogRenderMode.brightHex) {
-        final filteredPassed = _passedCells.where(
-          (c) => !_unlockedCells.contains(c),
+        if (_showPassedCells && _renderMode != FogRenderMode.brightHex) {
+          final filteredPassed = _passedCells.where(
+            (c) => !_unlockedCells.contains(c),
+          );
+          final passedResult = await compute(
+            _runMergeInIsolate,
+            _MergeTaskInput(
+              filteredPassed.map(HexGrid.cellRingCcw).toList(),
+              cullingBounds,
+            ),
+          );
+          final passedZ = (_fogZIndex - 1).clamp(0, 100);
+          for (var i = 0; i < passedResult.outerHoles.length; i++) {
+            final ring = passedResult.outerHoles[i];
+            specs.add(
+              _PolygonSpec(
+                id: 'fog_passed_$i',
+                coords: _toNLatLngs(ring),
+                color: _passedColor,
+                outlineWidth: 0,
+                zIndex: passedZ,
+              ),
+            );
+          }
+        }
+
+        final nextRenderSignature = specs.map((s) => s.signature).join(';;');
+        if (nextRenderSignature != _lastRenderSignature ||
+            _activeFogPolygons.length != specs.length) {
+          final desiredIds = <String>{};
+          final toAdd = <NAddableOverlay>{};
+
+          // 1) 기존 오버레이는 detach 없이 속성만 인플레이스 갱신해 공백 프레임을 막는다.
+          for (final spec in specs) {
+            desiredIds.add(spec.id);
+            final existing = _activeFogPolygons[spec.id];
+            final prevSpec = _activeFogSpecs[spec.id];
+            if (existing != null && prevSpec != null) {
+              if (!_samePoints(prevSpec.coords, spec.coords)) {
+                existing.setCoords(spec.coords);
+              }
+              if (!_sameHoles(prevSpec.holes, spec.holes)) {
+                existing.setHoles(spec.holes);
+              }
+              if (prevSpec.color != spec.color) {
+                existing.setColor(spec.color);
+              }
+              if (prevSpec.outlineColor != spec.outlineColor) {
+                existing.setOutlineColor(spec.outlineColor);
+              }
+              if (prevSpec.outlineWidth != spec.outlineWidth) {
+                existing.setOutlineWidth(spec.outlineWidth);
+              }
+              if (prevSpec.zIndex != spec.zIndex) {
+                existing.setGlobalZIndex(spec.zIndex);
+              }
+              _activeFogSpecs[spec.id] = spec;
+            } else {
+              final overlay = NPolygonOverlay(
+                id: spec.id,
+                coords: spec.coords,
+                holes: spec.holes,
+                color: spec.color,
+                outlineColor: spec.outlineColor,
+                outlineWidth: spec.outlineWidth,
+              )..setGlobalZIndex(spec.zIndex);
+              toAdd.add(overlay);
+              _activeFogPolygons[spec.id] = overlay;
+              _activeFogSpecs[spec.id] = spec;
+            }
+          }
+
+          // 2) 새 오버레이를 먼저 올린 뒤 남은 구버전 ID를 사후 정리한다.
+          if (toAdd.isNotEmpty) {
+            await controller.addOverlayAll(toAdd);
+          }
+
+          final staleIds = _activeFogPolygons.keys
+              .where((id) => !desiredIds.contains(id))
+              .toList();
+          for (final staleId in staleIds) {
+            final stale = _activeFogPolygons.remove(staleId);
+            _activeFogSpecs.remove(staleId);
+            if (stale != null) {
+              await controller.deleteOverlay(stale.info);
+            }
+          }
+
+          _lastRenderSignature = nextRenderSignature;
+        }
+
+        _statsNotifier.value = (
+          mergeMs: mergeMs,
+          cellCount: mergedCount,
+          overlayCount: specs.length,
         );
-        final passedResult = await compute(
-          _runMergeInIsolate,
-          _MergeTaskInput(
-            filteredPassed.map(HexGrid.cellRingCcw).toList(),
-            cullingBounds,
-          ),
-        );
-        for (var i = 0; i < passedResult.outerHoles.length; i++) {
-          final ring = passedResult.outerHoles[i];
-          final passedOverlay = NPolygonOverlay(
-            id: 'fog_passed_$i',
-            coords: _toNLatLngs(ring),
-            color: const Color(0x881E293B),
-            outlineWidth: 0,
-          )..setGlobalZIndex((_fogZIndex - 1).clamp(0, 100));
-          nextOverlays.add(passedOverlay);
-        }
-      }
-
-      for (final oldInfo in _fogOverlayInfos) {
-        await controller.deleteOverlay(oldInfo);
-      }
-      _fogOverlayInfos.clear();
-
-      if (nextOverlays.isNotEmpty) {
-        await controller.addOverlayAll(nextOverlays);
-        for (final overlay in nextOverlays) {
-          _fogOverlayInfos.add(overlay.info);
-        }
-      }
-
-      if (mounted) {
-        setState(() {
-          _lastMergeMs = mergeMs;
-          _lastMergedCellCount = mergedCount;
-          _lastOverlayCount = nextOverlays.length;
-        });
-      }
+      } while (_pendingRefresh && mounted);
     } finally {
       _isRendering = false;
     }
+  }
+
+  static bool _samePoints(List<NLatLng> a, List<NLatLng> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  static bool _sameHoles(List<List<NLatLng>> a, List<List<NLatLng>> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!_samePoints(a[i], b[i])) return false;
+    }
+    return true;
   }
 
   List<NLatLng> _toNLatLngs(List<GeoPoint> points, {bool invert = false}) {
@@ -345,6 +520,7 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
           _unlockedCells = HexGrid.generateDonutWithIsland();
       }
     });
+    _unlockedCountNotifier.value = _unlockedCells.length;
 
     final zoom = scenario == PocScenario.thousandCells ? 13.8 : 15.2;
     await _controller?.updateCamera(
@@ -359,10 +535,10 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
   Future<void> _walkOneMoreCell() async {
     _walkStep++;
     final nextCell = HexCell(2 + (_walkStep % 6), -(_walkStep ~/ 6));
-    setState(() {
-      _unlockedCells.add(nextCell);
-    });
-    await _refreshFogOverlays();
+    _unlockedCells.add(nextCell);
+    _unlockedCountNotifier.value = _unlockedCells.length;
+    // 연타 시 네이티브 폴리곤 갱신을 120ms 단위로 묶어 깜빡임을 방지한다.
+    _scheduleFogRefresh(delayMs: 120);
   }
 
   Future<void> _addPinAt(NLatLng pos, String label) async {
@@ -380,7 +556,7 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
   Future<void> _zoomBy(double delta) async {
     final controller = _controller;
     if (controller == null) return;
-    final nextZoom = (_currentZoom + delta).clamp(8.0, 18.0);
+    final nextZoom = (_zoomNotifier.value + delta).clamp(8.0, 18.0);
     await controller.updateCamera(NCameraUpdate.withParams(zoom: nextZoom));
   }
 
@@ -468,17 +644,13 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
                 ),
                 onMapReady: _onMapReady,
                 onMapLongTapped: (point, latLng) {
-                  setState(() {
-                    _lastTapLog =
-                        '롱탭(#9): ${latLng.latitude.toStringAsFixed(5)}, '
-                        '${latLng.longitude.toStringAsFixed(5)}';
-                  });
+                  _tapLogNotifier.value =
+                      '롱탭(#9): ${latLng.latitude.toStringAsFixed(5)}, '
+                      '${latLng.longitude.toStringAsFixed(5)}';
                   _addPinAt(latLng, '롱탭 핀');
                 },
                 onSymbolTapped: (symbol) {
-                  setState(() {
-                    _lastTapLog = '심볼탭(#9): ${symbol.caption}';
-                  });
+                  _tapLogNotifier.value = '심볼탭(#9): ${symbol.caption}';
                 },
                 onCustomStyleLoaded: () {
                   if (mounted) {
@@ -533,15 +705,18 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
                   vertical: 8,
                 ),
                 decoration: BoxDecoration(
-                  color: const Color(0xD90F172A),
+                  color: _hudColor,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.white24),
+                  border: Border.all(color: _hudBorder),
                 ),
-                child: Text(
-                  _lastTapLog,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12, color: Colors.white),
+                child: ValueListenableBuilder<String>(
+                  valueListenable: _tapLogNotifier,
+                  builder: (context, tapLog, _) => Text(
+                    tapLog,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12, color: Colors.white),
+                  ),
                 ),
               ),
             ),
@@ -558,9 +733,7 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
                     onPressed: () async {
                       await _addPinAt(_currentTarget, '현재화면 핀');
                       if (mounted) {
-                        setState(() {
-                          _lastTapLog = '핀 추가됨 (zIndex 50, 안개 위 표시 확인)';
-                        });
+                        _tapLogNotifier.value = '핀 추가됨 (zIndex 50, 안개 위 표시 확인)';
                       }
                     },
                     child: const Icon(Icons.add_location_alt),
@@ -568,9 +741,9 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
                   const SizedBox(height: 8),
                   DecoratedBox(
                     decoration: BoxDecoration(
-                      color: const Color(0xE60F172A),
+                      color: _hudColor,
                       borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: Colors.white24),
+                      border: Border.all(color: _hudBorder),
                     ),
                     child: Column(
                       children: [
@@ -579,7 +752,7 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
                           icon: const Icon(Icons.add, size: 20),
                           tooltip: '확대',
                         ),
-                        const Divider(height: 1, color: Colors.white24),
+                        const Divider(height: 1, color: _hudBorder),
                         IconButton(
                           onPressed: () => _zoomBy(-1.0),
                           icon: const Icon(Icons.remove, size: 20),
@@ -605,7 +778,11 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
                       child: FilledButton.icon(
                         onPressed: _walkOneMoreCell,
                         icon: const Icon(Icons.directions_walk),
-                        label: Text('걸어서 1칸 해금 (총 ${_unlockedCells.length}칸)'),
+                        label: ValueListenableBuilder<int>(
+                          valueListenable: _unlockedCountNotifier,
+                          builder: (context, count, _) =>
+                              Text('걸어서 1칸 해금 (총 $count칸)'),
+                        ),
                       ),
                     ),
                   ],
@@ -622,9 +799,9 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: const Color(0xE60F172A),
+        color: _hudColor,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white24),
+        border: Border.all(color: _hudBorder),
       ),
       child: Row(
         children: [
@@ -632,15 +809,24 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'Z${_currentZoom.toStringAsFixed(1)} · '
-                  '병합 ${_lastMergeMs.toStringAsFixed(1)}ms · '
-                  '$_lastMergedCellCount칸 → 오버레이 $_lastOverlayCount개',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF38BDF8),
-                  ),
+                ValueListenableBuilder<double>(
+                  valueListenable: _zoomNotifier,
+                  builder: (context, zoom, _) =>
+                      ValueListenableBuilder<
+                        ({double mergeMs, int cellCount, int overlayCount})
+                      >(
+                        valueListenable: _statsNotifier,
+                        builder: (context, stats, _) => Text(
+                          'Z${zoom.toStringAsFixed(1)} · '
+                          '병합 ${stats.mergeMs.toStringAsFixed(1)}ms · '
+                          '${stats.cellCount}칸 → 오버레이 ${stats.overlayCount}개',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: _limeAccent,
+                          ),
+                        ),
+                      ),
                 ),
                 const SizedBox(height: 2),
                 Text(
@@ -669,9 +855,9 @@ class _FogPocHomePageState extends State<FogPocHomePage> {
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: const Color(0xE00F172A),
+        color: _hudColor,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.white24),
+        border: Border.all(color: _hudBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
