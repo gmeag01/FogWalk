@@ -266,4 +266,24 @@ void main() {
     expect(row.dongCode, '1120069000');
     expect(row.reachable, isTrue);
   });
+
+  test('후보 행정동이 하나면 단순화한 경계 밖에 있어도 그 동으로 본다', () {
+    // 성수2가3동의 res 7 후보 칸 안이지만 경계(127.050~127.060) 밖인 점
+    const double lat = 37.5449;
+    const double lng = 127.0499;
+    final int cell = resolver.cellAt(lat, lng, 10);
+    final int parent7 = resolver.parent(cell, 7);
+    final candidates = rawConquestDb.select(
+      'SELECT dong_code FROM dong_candidate WHERE cell_res7 = ?',
+      [parent7],
+    );
+    expect(candidates.map((r) => r['dong_code']), ['1120069000']);
+
+    final DongInfo? dong = conquestDb.findDongForCell(
+      cellRes10: cell,
+      centerLat: lat,
+      centerLng: lng,
+    );
+    expect(dong?.dongCode, '1120069000');
+  });
 }

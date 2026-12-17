@@ -153,8 +153,8 @@ class ConquestAssetDb {
     return rows.isNotEmpty;
   }
 
-  /// 설계 5-6: `cellRes10`의 res 7 부모 칸으로 후보 행정동을 좁힌 뒤
-  /// 단순화한 WKB 행정동 경계 내부 포함 여부를 판정한다.
+  /// 설계 5-6: `cellRes10`의 res 7 부모 칸으로 후보 행정동을 좁히고,
+  /// 후보가 여럿일 때만 단순화한 WKB 경계 안에 칸 중심이 있는지 본다.
   DongInfo? findDongForCell({
     required int cellRes10,
     required double centerLat,
@@ -172,13 +172,15 @@ class ConquestAssetDb {
       <Object?>[res7Parent],
     );
 
+    // 명세 4-3: 후보가 하나면 그대로 쓴다. 단순화한 경계 때문에 가장자리 칸이 빠지지 않게 한다.
+    final bool onlyCandidate = candidateRows.length == 1;
     for (final sqlite.Row row in candidateRows) {
       final String dongCode = row['dong_code'] as String;
-      final WkbBoundary? boundary = _resolveDongBoundary(
-        dongCode,
-        row['boundary'] as Uint8List?,
-      );
-      if (boundary != null && boundary.containsPoint(centerLat, centerLng)) {
+      final WkbBoundary? boundary = onlyCandidate
+          ? null
+          : _resolveDongBoundary(dongCode, row['boundary'] as Uint8List?);
+      if (onlyCandidate ||
+          (boundary != null && boundary.containsPoint(centerLat, centerLng))) {
         return DongInfo(
           dongCode: dongCode,
           name: row['name'] as String,
