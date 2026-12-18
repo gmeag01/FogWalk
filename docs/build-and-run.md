@@ -47,7 +47,7 @@ python -m venv .venv && source .venv/bin/activate
 pip install -e .
 pip install pytest
 pytest
-python build.py   # 결과: app/assets/conquest/conquest.db
+python build.py   # 결과: app/assets/conquest/conquest.db, conquest.version
 ```
 
 - 입력 데이터(OSM 추출 파일, admdongkor 경계)는 용량이 커서 커밋하지 않는다. 받는 곳과 날짜는 `tools/build_assets/README.md`에 적는다.
