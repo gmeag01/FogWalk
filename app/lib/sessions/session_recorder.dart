@@ -83,15 +83,14 @@ class SessionRecorder {
                   t.firstAt.isBetweenValues(_startedAtMs, endedAtMs),
             ))
             .get();
-    final int pinCount =
-        await (_db.select(_db.pins)..where(
-              (t) =>
-                  t.source.equals(source) &
-                  t.deleted.equals(false) &
-                  t.createdAt.isBetweenValues(_startedAtMs, endedAtMs),
-            ))
-            .get()
-            .then((rows) => rows.length);
+    final int pinCount = await _db.pins
+        .count(
+          where: (t) =>
+              t.source.equals(source) &
+              t.deleted.equals(false) &
+              t.createdAt.isBetweenValues(_startedAtMs, endedAtMs),
+        )
+        .getSingle();
 
     final WalkProgress? p = _progress;
     await _db.transaction(() async {

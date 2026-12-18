@@ -33,6 +33,7 @@ public class AuthService {
   // 없는 아이디도 비밀번호 검사 시간을 같게 해 아이디가 있는지 드러나지 않게 한다
   private static final String DUMMY_HASH = ENCODER.encode("dummy-password-0");
   private static final SecureRandom RANDOM = new SecureRandom();
+  private static final int MAX_LOGIN_ID_LENGTH = 20; // AuthDtos의 아이디 규칙, users.login_id 길이
 
   private final UserRepository users;
   private final RefreshTokenRepository refreshTokens;
@@ -75,6 +76,10 @@ public class AuthService {
   @Transactional
   public LoginResponse login(String loginId, String password) {
     String id = loginId == null ? "" : loginId;
+    // 가입 규칙보다 긴 아이디는 있을 수 없다. 잠금 기록에 넣지 않아 메모리를 지킨다
+    if (id.length() > MAX_LOGIN_ID_LENGTH) {
+      throw invalidCredentials();
+    }
     long locked = limiter.secondsLocked(id);
     if (locked > 0) {
       throw new ApiException(
@@ -88,8 +93,7 @@ public class AuthService {
     boolean ok = ENCODER.matches(pw, user == null ? DUMMY_HASH : user.getPasswordHash());
     if (user == null || !ok) {
       limiter.recordFailure(id);
-      throw new ApiException(
-          HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS", "아이디 또는 비밀번호가 틀렸습니다.");
+      throw invalidCredentials();
     }
     limiter.reset(id);
     TokenResponse t = issue(user);
@@ -150,6 +154,11 @@ public class AuthService {
 
   private static ApiException loginIdTaken() {
     return new ApiException(HttpStatus.CONFLICT, "LOGIN_ID_TAKEN", "이미 사용 중인 아이디입니다.");
+  }
+
+  private static ApiException invalidCredentials() {
+    return new ApiException(
+        HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS", "아이디 또는 비밀번호가 틀렸습니다.");
   }
 
   private static ApiException invalidRefresh() {

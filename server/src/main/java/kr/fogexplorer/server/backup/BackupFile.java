@@ -16,8 +16,9 @@ import tools.jackson.databind.ObjectMapper;
 final class BackupFile {
 
   static final int FORMAT_VERSION = 1;
-  // 압축 폭탄 방지. 칸 10만 개 백업도 수 MB라 넉넉하다
-  static final int MAX_JSON_BYTES = 100 * 1024 * 1024;
+  // 압축 폭탄 방지. 칸 한 쌍이 약 23바이트라 20MB면 칸 85만 개까지 받는다.
+  // 푼 JSON을 트리로 읽으면 힙을 이 값의 몇 배 쓰므로 크게 올리지 않는다
+  static final int MAX_JSON_BYTES = 20 * 1024 * 1024;
   private static final Set<String> PLATFORMS = Set.of("android", "ios");
   private static final Pattern CELL = Pattern.compile("^[0-9a-f]{15}$");
 

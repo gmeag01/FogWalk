@@ -3,6 +3,8 @@ package kr.fogexplorer.server.backup;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
@@ -16,7 +18,10 @@ import kr.fogexplorer.server.user.User;
 @Table(name = "backups")
 public class Backup {
 
-  @Id private UUID id;
+  // id를 직접 넣으면 save()가 merge로 가서 SELECT 한 번과 data 복사가 더 생긴다
+  @Id
+  @GeneratedValue(strategy = GenerationType.UUID)
+  private UUID id;
 
   @ManyToOne(fetch = FetchType.LAZY, optional = false)
   @JoinColumn(name = "user_id", nullable = false)
@@ -55,7 +60,6 @@ public class Backup {
   protected Backup() {}
 
   Backup(User user, BackupFile.Summary s, byte[] data, Instant createdAt) {
-    this.id = UUID.randomUUID();
     this.user = user;
     this.formatVersion = s.formatVersion();
     this.platform = s.platform();
