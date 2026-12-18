@@ -152,6 +152,15 @@ class BackupApiTest extends ApiTestSupport {
   }
 
   @Test
+  void rejectsFilesThatUnzipTooLarge() throws Exception {
+    // 압축하면 수십 KB지만 풀면 상한을 넘는 파일(압축 폭탄)
+    String pad = " ".repeat(BackupFile.MAX_JSON_BYTES);
+    upload(gzip(example.replace("\"pins\": [", pad + "\"pins\": [")))
+        .andExpect(status().isContentTooLarge())
+        .andExpect(jsonPath("$.code").value("BACKUP_TOO_LARGE"));
+  }
+
+  @Test
   void deleteAllRemovesMyBackupsOnly() throws Exception {
     upload(gzip(example));
     String other = "Bearer " + read(signupAndLogin(newLoginId()), "$.accessToken");
