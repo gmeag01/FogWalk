@@ -1,0 +1,178 @@
+import 'dart:math' as math;
+
+import 'package:drift/drift.dart';
+import 'package:uuid/uuid.dart';
+
+import '../conquest/conquest_asset_db.dart';
+import '../data/database/app_database.dart';
+import '../data/models/data_source_mode.dart';
+import '../data/repositories/session_repository.dart';
+import '../unlock/model.dart';
+
+typedef LatLng = ({double lat, double lng});
+
+/// SES-1·2: 탐험 ON부터 OFF까지 엔진 출력과 도보 위치를 모아 탐험 기록 한 건으로 저장한다.
+///
+/// 새 칸·핀 수와 행정동별 정복률 증가폭은 탐험 시간 안에 처음 저장된 행으로 센다.
+/// 그래서 칸과 핀을 저장하는 쪽(ConquestService, PinService)과 따로 연결하지 않아도 된다.
+class SessionRecorder {
+  SessionRecorder({
+    required AppDatabase database,
+    required SessionRepository sessionRepository,
+    required ConquestAssetDb conquestAssetDb,
+  }) : _db = database,
+       _sessions = sessionRepository,
+       _assetDb = conquestAssetDb;
+
+  /// 경로 단순화 허용 오차(SES-2).
+  static const double routeToleranceM = 5.0;
+
+  final AppDatabase _db;
+  final SessionRepository _sessions;
+  final ConquestAssetDb _assetDb;
+
+  String? _id;
+  DataSourceMode _source = DataSourceMode.real;
+  int _startedAtMs = 0;
+  bool _walking = false;
+  WalkProgress? _progress;
+  final List<LatLng> _route = <LatLng>[];
+
+  bool get isRecording => _id != null;
+
+  /// 탐험 ON. [startedAtMs]는 벽시계 epoch 밀리초다.
+  void start({required DataSourceMode source, required int startedAtMs}) {
+    _id = const Uuid().v4();
+    _source = source;
+    _startedAtMs = startedAtMs;
+    _walking = false;
+    _progress = null;
+    _route.clear();
+  }
+
+  /// 해금 엔진 출력. 도보 상태와 누적 진행량만 쓴다.
+  void onUnlockEvent(UnlockEvent event) {
+    switch (event) {
+      case ModeChanged(:final mode):
+        _walking = mode == MotionMode.walking;
+      // shortcut: 엔진을 탐험마다 새로 만든다고 보고 마지막 누적값을 그대로 쓴다. 엔진을 재사용하면 시작값을 빼야 한다
+      case WalkProgress():
+        _progress = event;
+      default:
+    }
+  }
+
+  /// 위치 입력. 도보 상태일 때만 경로에 넣는다.
+  void onLocation(LocationSample sample) {
+    if (isRecording && _walking && !sample.isMock) {
+      _route.add((lat: sample.lat, lng: sample.lng));
+    }
+  }
+
+  /// 탐험 OFF. 기록을 저장하고 id를 돌려준다. 기록 중이 아니면 null.
+  Future<String?> finish({required int endedAtMs}) async {
+    final String? id = _id;
+    if (id == null) return null;
+    _id = null;
+
+    final String source = _source.dbValue;
+    final List<VisitedCell> newCells =
+        await (_db.select(_db.visitedCells)..where(
+              (t) =>
+                  t.source.equals(source) &
+                  t.firstAt.isBetweenValues(_startedAtMs, endedAtMs),
+            ))
+            .get();
+    final int pinCount =
+        await (_db.select(_db.pins)..where(
+              (t) =>
+                  t.source.equals(source) &
+                  t.deleted.equals(false) &
+                  t.createdAt.isBetweenValues(_startedAtMs, endedAtMs),
+            ))
+            .get()
+            .then((rows) => rows.length);
+
+    final WalkProgress? p = _progress;
+    await _db.transaction(() async {
+      await _sessions.upsertSession(
+        id: id,
+        source: _source,
+        startedAtMs: _startedAtMs,
+        endedAtMs: endedAtMs,
+        walkDistanceM: p?.meters ?? 0,
+        walkDurationS: ((p?.durationMs ?? 0) / 1000).round(),
+        steps: p?.steps ?? 0,
+        newCells: newCells.length,
+        dongGains: _dongGains(newCells),
+        pinCount: pinCount,
+      );
+      await _sessions.saveSessionRoute(
+        sessionId: id,
+        points: simplifyRoute(_route, routeToleranceM),
+      );
+    });
+    _route.clear();
+    return id;
+  }
+
+  /// 행정동 코드 → 이번 탐험에서 늘어난 정복률(퍼센트포인트, 소수 첫째 자리).
+  Map<String, double> _dongGains(List<VisitedCell> cells) {
+    final Map<String, int> counts = <String, int>{};
+    for (final VisitedCell c in cells) {
+      final String? dong = c.dongCode;
+      if (c.reachable && dong != null) counts[dong] = (counts[dong] ?? 0) + 1;
+    }
+    final Map<String, double> gains = <String, double>{};
+    for (final MapEntry(:key, :value) in counts.entries) {
+      final int total = _assetDb.getDong(key)?.reachableCells ?? 0;
+      if (total > 0) gains[key] = (value * 1000 / total).round() / 10;
+    }
+    return gains;
+  }
+}
+
+/// Douglas-Peucker로 경로를 [toleranceM] 안에서 단순화한다. 양 끝점은 남긴다.
+List<LatLng> simplifyRoute(List<LatLng> points, double toleranceM) {
+  if (points.length < 3) return List<LatLng>.of(points);
+  // 탐험 하나는 수 km 안이라 평면 근사로 충분하다
+  final double mPerLat = 110540;
+  final double mPerLng = 111320 * math.cos(points.first.lat * math.pi / 180);
+  final List<bool> keep = List<bool>.filled(points.length, false)
+    ..first = true
+    ..last = true;
+  final List<(int, int)> stack = <(int, int)>[(0, points.length - 1)];
+  while (stack.isNotEmpty) {
+    final (int a, int b) = stack.removeLast();
+    final double ax = points[a].lng * mPerLng, ay = points[a].lat * mPerLat;
+    final double dx = points[b].lng * mPerLng - ax;
+    final double dy = points[b].lat * mPerLat - ay;
+    final double len2 = dx * dx + dy * dy;
+    double maxD = -1;
+    int maxI = -1;
+    for (int i = a + 1; i < b; i++) {
+      final double px = points[i].lng * mPerLng - ax;
+      final double py = points[i].lat * mPerLat - ay;
+      final double t = len2 == 0
+          ? 0
+          : ((px * dx + py * dy) / len2).clamp(0.0, 1.0);
+      final double d = math.sqrt(
+        math.pow(px - t * dx, 2) + math.pow(py - t * dy, 2),
+      );
+      if (d > maxD) {
+        maxD = d;
+        maxI = i;
+      }
+    }
+    if (maxD > toleranceM) {
+      keep[maxI] = true;
+      stack
+        ..add((a, maxI))
+        ..add((maxI, b));
+    }
+  }
+  return <LatLng>[
+    for (int i = 0; i < points.length; i++)
+      if (keep[i]) points[i],
+  ];
+}
