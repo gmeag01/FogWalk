@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: fogwalk-landmarks-1j627
+    runtime: docker
+    branch: feat/e-render-landmarks
+    rootDir: render-landmarks
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: free
+    region: singapore
+    healthCheckPath: /api/health
+    autoDeployTrigger: off
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: LANDMARK_ACCESS
+        sync: false
