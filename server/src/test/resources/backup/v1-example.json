@@ -1,0 +1,38 @@
+{
+  "formatVersion": 1,
+  "createdAt": 1767072011000,
+  "app": { "platform": "android", "version": "0.1.0" },
+  "conquestDbVersion": "20261001+2026-12-20",
+  "visitedCells": [ ["8a30e1ca8b47fff", 1766889120000] ],
+  "passedCells":  [ ["8930e1ca8b7ffff", 1766889300000] ],
+  "pins": [
+    {
+      "id": "0b8f3c1e-5a2d-4f7e-9c11-3e2a7b6d9f00",
+      "createdAt": 1766889400000,
+      "updatedAt": 1766889455000,
+      "deleted": false,
+      "pickMethod": "SYMBOL",
+      "lat": 37.544612,
+      "lng": 127.055734,
+      "accuracyM": null,
+      "fixedAt": null,
+      "adjusted": null,
+      "placeName": "성수동 카페",
+      "memo": "창가 자리"
+    }
+  ],
+  "sessions": [
+    {
+      "id": "c41d2b7a-8f6e-4a3b-9d2c-1e0f5a6b7c8d",
+      "startedAt": 1766887200000,
+      "endedAt": 1766891400000,
+      "walkDistanceM": 3820.5,
+      "walkDurationS": 3010,
+      "steps": 5120,
+      "newCells": 41,
+      "dongGains": { "1120067000": 3.2, "1120069000": 0.8 },
+      "pinCount": 2,
+      "route": "_p~iF~ps|U_ulLnnqC"
+    }
+  ]
+}
