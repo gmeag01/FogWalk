@@ -17,6 +17,8 @@ class LoginAttemptLimiter {
   static final int MAX_FAILURES = 5;
   static final Duration WINDOW = Duration.ofMinutes(10);
   static final Duration LOCK = Duration.ofMinutes(10);
+  // 실패한 아이디가 이만큼 쌓이면 끝난 기록을 비운다. 없는 아이디로 계속 틀려도 맵이 끝없이 크지 않게
+  static final int SWEEP_AT = 10_000;
 
   private final Clock clock;
   private final Map<String, Deque<Instant>> failures = new HashMap<>();
@@ -39,8 +41,13 @@ class LoginAttemptLimiter {
 
   synchronized void recordFailure(String loginId) {
     Instant now = clock.instant();
+    Instant cutoff = now.minus(WINDOW);
+    if (failures.size() >= SWEEP_AT) {
+      failures.values().removeIf(old -> !old.peekLast().isAfter(cutoff));
+      lockedUntil.values().removeIf(until -> !now.isBefore(until));
+    }
     Deque<Instant> q = failures.computeIfAbsent(loginId, k -> new ArrayDeque<>());
-    while (!q.isEmpty() && !q.peekFirst().isAfter(now.minus(WINDOW))) {
+    while (!q.isEmpty() && !q.peekFirst().isAfter(cutoff)) {
       q.pollFirst();
     }
     q.addLast(now);
@@ -52,5 +59,9 @@ class LoginAttemptLimiter {
 
   synchronized void reset(String loginId) {
     failures.remove(loginId);
+  }
+
+  synchronized int trackedIds() {
+    return failures.size();
   }
 }

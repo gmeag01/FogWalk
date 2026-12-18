@@ -89,6 +89,16 @@ class AuthApiTest extends ApiTestSupport {
   }
 
   @Test
+  void tooLongLoginIdFailsWithoutBeingTracked() throws Exception {
+    String id = "x".repeat(21);
+    for (int i = 0; i < 6; i++) {
+      postJson("/api/auth/login", creds(id, PW))
+          .andExpect(status().isUnauthorized())
+          .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+    }
+  }
+
+  @Test
   void refreshRotatesTokenAndReuseRevokesAll() throws Exception {
     String first = read(signupAndLogin(newLoginId()), "$.refreshToken");
     String second =
