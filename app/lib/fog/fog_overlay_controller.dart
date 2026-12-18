@@ -1,0 +1,989 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
+import 'package:flutter_naver_map/flutter_naver_map.dart';
+
+import '../app_dependencies.dart';
+import '../conquest/conquest_models.dart';
+import '../data/database/app_database.dart';
+import '../data/models/data_source_mode.dart';
+import '../theme/app_tokens.dart';
+import 'fog_cell_geometry.dart';
+import 'fog_dev_preview.dart';
+import 'fog_merger.dart';
+import 'fog_models.dart';
+import 'fog_overlay_differ.dart';
+import 'fog_region_builder.dart';
+
+/// 네이버 지도 위 역안개·지나친 칸·보류 칸·핀·현위치 오버레이를 플리커링 없이 동기화한다.
+///
+/// S1 PoC 검증 원칙:
+/// - 기존 `NPolygonOverlay`를 지우지 않고 `setCoords` / `setHoles` / `setColor` 인플레이스 갱신
+/// - 새 오버레이를 먼저 `addOverlayAll`로 올린 뒤 구버전 ID를 사후 정리
+/// - 카메라 위치/통계 등 고빈도 상태는 `ValueNotifier`로 격리해 위젯 리빌드 차단
+final class FogOverlayController {
+  FogOverlayController({
+    required this._dependencies,
+    required this._sourceMode,
+    required this._currentLat,
+    required this._currentLng,
+    this._geometry = const HexFogCellGeometry(),
+    this._config = const FogRenderConfig(),
+    ValueNotifier<double>? zoomNotifier,
+    ValueNotifier<FogRenderStats>? statsNotifier,
+    ValueNotifier<FogDevPreviewMode>? previewModeNotifier,
+    ValueNotifier<bool>? showCellBordersNotifier,
+    this.onPinTapped,
+  }) : zoomNotifier = zoomNotifier ?? ValueNotifier<double>(15.2),
+       statsNotifier =
+           statsNotifier ??
+           ValueNotifier<FogRenderStats>(FogRenderStats.initial),
+       previewModeNotifier =
+           previewModeNotifier ??
+           ValueNotifier<FogDevPreviewMode>(FogDevPreviewMode.live),
+       showCellBordersNotifier =
+           showCellBordersNotifier ?? ValueNotifier<bool>(true),
+       _ownsZoomNotifier = zoomNotifier == null,
+       _ownsStatsNotifier = statsNotifier == null,
+       _ownsPreviewModeNotifier = previewModeNotifier == null,
+       _ownsShowCellBordersNotifier = showCellBordersNotifier == null;
+
+  final AppDependencies _dependencies;
+  final FogCellGeometry _geometry;
+  final FogRenderConfig _config;
+  final void Function(String pinId)? onPinTapped;
+
+  final ValueNotifier<double> zoomNotifier;
+  final ValueNotifier<FogRenderStats> statsNotifier;
+  final ValueNotifier<FogDevPreviewMode> previewModeNotifier;
+  final ValueNotifier<bool> showCellBordersNotifier;
+  final bool _ownsZoomNotifier;
+  final bool _ownsStatsNotifier;
+  final bool _ownsPreviewModeNotifier;
+  final bool _ownsShowCellBordersNotifier;
+
+  NaverMapController? _mapController;
+  DataSourceMode _sourceMode;
+  double _currentLat;
+  double _currentLng;
+  Set<({double lat, double lng})> _pendingPoints =
+      const <({double lat, double lng})>{};
+
+  StreamSubscription<OnCameraChangedParams>? _cameraSub;
+  StreamSubscription<int>? _unlockedCountSub;
+  StreamSubscription<int>? _passedCountSub;
+  StreamSubscription<List<Pin>>? _pinsSub;
+  Timer? _debounceTimer;
+
+  final Map<String, NPolygonOverlay> _activeFogPolygons =
+      <String, NPolygonOverlay>{};
+  final Map<String, FogPolygonSpec> _activeFogSpecs =
+      <String, FogPolygonSpec>{};
+  final List<String> _activeSpecOrder = <String>[];
+  String? _lastRenderSignature;
+
+  final Map<String, NMarker> _activePinMarkers = <String, NMarker>{};
+  NMarker? _userLocationMarker;
+
+  Set<FogHexCoord> _unlockedHexCache = const <FogHexCoord>{};
+  int? _unlockedCacheRes;
+
+  bool _isRendering = false;
+  bool _pendingRefresh = false;
+  bool _disposed = false;
+
+  /// 네이버 지도 준비 완료 시 스트림과 초기 오버레이를 연결한다.
+  Future<void> attach(NaverMapController controller) async {
+    if (_disposed) return;
+    _mapController = controller;
+
+    _cameraSub?.cancel();
+    _cameraSub = controller.nowCameraPositionStream.listen((event) {
+      zoomNotifier.value = event.position.zoom;
+      if (event.isIdle) {
+        scheduleFogRefresh(delayMs: _config.cameraIdleDebounceMs);
+      }
+    });
+
+    _subscribeDataStreams();
+    await _syncUserLocationMarker();
+    await refreshFog();
+  }
+
+  void _subscribeDataStreams() {
+    _unlockedCountSub?.cancel();
+    _passedCountSub?.cancel();
+    _pinsSub?.cancel();
+
+    _unlockedCountSub = _dependencies.cellRepository
+        .watchUnlockedCount(_sourceMode)
+        .listen(
+          (_) => scheduleFogRefresh(delayMs: _config.unlockBatchDebounceMs),
+        );
+
+    _passedCountSub = _dependencies.cellRepository
+        .watchPassedCount(_sourceMode)
+        .listen(
+          (_) => scheduleFogRefresh(delayMs: _config.unlockBatchDebounceMs),
+        );
+
+    _pinsSub = _dependencies.pinRepository
+        .watchActivePins(_sourceMode)
+        .listen(_syncPinMarkers);
+  }
+
+  /// 모드(`REAL`/`DEMO`), 현위치, 보류 칸 목록 변경을 반영한다.
+  void updateInputs({
+    required DataSourceMode sourceMode,
+    required double currentLat,
+    required double currentLng,
+    required Set<({double lat, double lng})> pendingPoints,
+  }) {
+    if (_disposed) return;
+
+    final bool modeChanged = _sourceMode != sourceMode;
+    final bool locationChanged =
+        _currentLat != currentLat || _currentLng != currentLng;
+    final bool pendingChanged = !_sameCoordSet(_pendingPoints, pendingPoints);
+
+    _sourceMode = sourceMode;
+    _currentLat = currentLat;
+    _currentLng = currentLng;
+    _pendingPoints = pendingPoints;
+
+    if (locationChanged) {
+      unawaited(_syncUserLocationMarker());
+    }
+    if (modeChanged) {
+      _subscribeDataStreams();
+      scheduleFogRefresh(delayMs: 0);
+    } else if (pendingChanged) {
+      scheduleFogRefresh(delayMs: _config.unlockBatchDebounceMs);
+    }
+  }
+
+  void scheduleFogRefresh({int? delayMs}) {
+    if (_disposed || _mapController == null) return;
+    _debounceTimer?.cancel();
+    final int effectiveDelay = delayMs ?? _config.unlockBatchDebounceMs;
+    if (effectiveDelay <= 0) {
+      unawaited(refreshFog());
+      return;
+    }
+    _debounceTimer = Timer(
+      Duration(milliseconds: effectiveDelay),
+      () => unawaited(refreshFog()),
+    );
+  }
+
+  /// 설계 5-11 #9: 탭된 지점이 현재 화면 해금 영역 안인지 판정해 안개 아래 심볼 탭을 무시한다.
+  bool isPointUnlocked(double lat, double lng) {
+    final int? res = _unlockedCacheRes;
+    if (res == null || _unlockedHexCache.isEmpty) {
+      return false;
+    }
+    final FogHexCoord coord = _geometry.hexCoordAt(lat, lng, resolution: res);
+    return _unlockedHexCache.contains(coord);
+  }
+
+  Future<void> moveToLocation(double lat, double lng, {double? zoom}) async {
+    final NaverMapController? controller = _mapController;
+    if (_disposed || controller == null) return;
+    await controller.updateCamera(
+      NCameraUpdate.withParams(target: NLatLng(lat, lng), zoom: zoom),
+    );
+    if (zoom != null) {
+      zoomNotifier.value = zoom;
+      scheduleFogRefresh(delayMs: 0);
+    }
+  }
+
+  void setPreviewMode(FogDevPreviewMode mode) {
+    if (_disposed) return;
+    if (previewModeNotifier.value != mode) {
+      previewModeNotifier.value = mode;
+    }
+    scheduleFogRefresh(delayMs: 0);
+  }
+
+  void setShowCellBorders(bool show) {
+    if (_disposed) return;
+    if (showCellBordersNotifier.value != show) {
+      showCellBordersNotifier.value = show;
+    }
+    scheduleFogRefresh(delayMs: 0);
+  }
+
+  Future<void> resetNorth() async {
+    final NaverMapController? controller = _mapController;
+    if (_disposed || controller == null) return;
+    await controller.updateCamera(NCameraUpdate.withParams(bearing: 0));
+  }
+
+  /// 슬라이더 등 실시간 투명도 조정 시 재병합 없이 색상만 인플레이스로 교체한다.
+  void applyLiveFogColors({
+    required double mainOpacity,
+    required double passedOpacity,
+  }) {
+    final Color nextMain = _config.fogBaseColor.withValues(alpha: mainOpacity);
+    final Color nextPassed = _config.fogBaseColor.withValues(
+      alpha: passedOpacity,
+    );
+
+    for (final MapEntry<String, NPolygonOverlay> entry
+        in _activeFogPolygons.entries) {
+      final String id = entry.key;
+      final FogPolygonSpec? prevSpec = _activeFogSpecs[id];
+      if (prevSpec == null) continue;
+
+      final Color? nextColor;
+      if (id == 'fog_main' || id.startsWith('fog_void_')) {
+        nextColor = nextMain;
+      } else if (id.startsWith('fog_passed_')) {
+        nextColor = nextPassed;
+      } else {
+        nextColor = null;
+      }
+      if (nextColor == null || prevSpec.color == nextColor) continue;
+
+      entry.value.setColor(nextColor);
+      _activeFogSpecs[id] = prevSpec.copyWithColor(nextColor);
+    }
+
+    if (_activeSpecOrder.isNotEmpty) {
+      _lastRenderSignature = _activeSpecOrder
+          .map((id) => _activeFogSpecs[id]?.signature)
+          .whereType<String>()
+          .join(';;');
+    }
+  }
+
+  /// 현재 카메라 범위와 DB 상태를 기준으로 안개 오버레이를 다시 계산·반영한다.
+  Future<void> refreshFog() async {
+    final NaverMapController? controller = _mapController;
+    if (_disposed || controller == null) return;
+    if (_isRendering) {
+      _pendingRefresh = true;
+      return;
+    }
+    _isRendering = true;
+
+    try {
+      do {
+        _pendingRefresh = false;
+        if (_disposed) break;
+
+        final NLatLngBounds rawBounds = await controller.getContentBounds();
+        final FogBounds viewportBounds = FogBounds(
+          south: rawBounds.southWest.latitude,
+          west: rawBounds.southWest.longitude,
+          north: rawBounds.northEast.latitude,
+          east: rawBounds.northEast.longitude,
+        ).expanded(_config.viewportExpandScale);
+
+        final FogZoomLevel zoomLevel = FogZoomLevel.fromZoom(
+          zoomNotifier.value,
+        );
+        final FogDevPreviewMode previewMode = previewModeNotifier.value;
+        final bool isShowcase = previewMode == FogDevPreviewMode.showcase;
+        final bool isSampleFallback =
+            !isShowcase &&
+            zoomLevel.hexResolution == null &&
+            _isSampleConquestDb;
+
+        final ({
+          List<FogPolygonSpec> specs,
+          double mergeMs,
+          int cellCount,
+          int holeCount,
+          int sourceRes10Count,
+          int fullClearedCount,
+          int partialClearedCount,
+        })
+        built = switch ((isShowcase, zoomLevel.hexResolution)) {
+          (true, final int hexRes) => await _buildShowcaseHexFogSpecs(
+            resolution: hexRes,
+            viewportBounds: viewportBounds,
+          ),
+          (true, null) => _buildShowcaseRegionalFogSpecs(level: zoomLevel),
+          (false, final int hexRes) => await _buildHexFogSpecs(
+            resolution: hexRes,
+            viewportBounds: viewportBounds,
+          ),
+          (false, null) when isSampleFallback => await _buildHexFogSpecs(
+            resolution: 8,
+            viewportBounds: viewportBounds,
+          ),
+          (false, null) => await _buildRegionalFogSpecs(
+            level: zoomLevel == FogZoomLevel.sigungu
+                ? RegionLevel.sigungu
+                : RegionLevel.sido,
+            viewportBounds: viewportBounds,
+          ),
+        };
+
+        if (_disposed) break;
+        await _applyDiff(controller, built.specs);
+
+        statsNotifier.value = FogRenderStats(
+          mergeMs: built.mergeMs,
+          cellCount: built.cellCount,
+          holeCount: built.holeCount,
+          overlayCount: built.specs.length,
+          zoomLevel: zoomLevel,
+          sourceRes10Count: built.sourceRes10Count,
+          fullClearedCount: built.fullClearedCount,
+          partialClearedCount: built.partialClearedCount,
+          isSampleRegionalFallback: isSampleFallback,
+          previewMode: previewMode,
+        );
+      } while (_pendingRefresh && !_disposed);
+    } finally {
+      _isRendering = false;
+    }
+  }
+
+  bool get _isSampleConquestDb =>
+      (_dependencies.conquestAssetDb.getVersion() ?? '').startsWith('sample-');
+
+  Future<
+    ({
+      List<FogPolygonSpec> specs,
+      double mergeMs,
+      int cellCount,
+      int holeCount,
+      int sourceRes10Count,
+      int fullClearedCount,
+      int partialClearedCount,
+    })
+  >
+  _buildHexFogSpecs({
+    required int resolution,
+    required FogBounds viewportBounds,
+  }) async {
+    final DataSourceMode activeSource = _sourceMode;
+    final GeoBbox dbBbox = GeoBbox(
+      minLat: viewportBounds.south,
+      maxLat: viewportBounds.north,
+      minLng: viewportBounds.west,
+      maxLng: viewportBounds.east,
+    );
+
+    final List<VisitedCell> visitedCells = await _dependencies.cellRepository
+        .getUnlockedCellsInBbox(source: activeSource, bbox: dbBbox);
+    final List<PassedCell> passedCells = await _dependencies.cellRepository
+        .getAllPassedCells(activeSource);
+
+    final List<FogGeoPoint> passedCenters = <FogGeoPoint>[];
+    for (final PassedCell passed in passedCells) {
+      try {
+        final ({double lat, double lng}) center = _dependencies.cellResolver
+            .center(passed.cellId);
+        if (viewportBounds.contains(center.lat, center.lng)) {
+          passedCenters.add(FogGeoPoint(center.lat, center.lng));
+        }
+      } catch (_) {
+        // 잘못된 셀 ID는 건너뛴다.
+      }
+    }
+
+    return _mergeHexPointsToSpecs(
+      resolution: resolution,
+      viewportBounds: viewportBounds,
+      unlockedPoints: visitedCells.map(
+        (c) => FogGeoPoint(c.centerLat, c.centerLng),
+      ),
+      passedCenters: passedCenters,
+      expandPassedToRes10Cluster: resolution == 10,
+      pendingPoints: _pendingPoints,
+    );
+  }
+
+  Future<
+    ({
+      List<FogPolygonSpec> specs,
+      double mergeMs,
+      int cellCount,
+      int holeCount,
+      int sourceRes10Count,
+      int fullClearedCount,
+      int partialClearedCount,
+    })
+  >
+  _buildShowcaseHexFogSpecs({
+    required int resolution,
+    required FogBounds viewportBounds,
+  }) {
+    final List<FogGeoPoint> unlockedPoints =
+        FogDevPreview.sampleUnlockedPoints(geometry: _geometry)
+            .where((p) => viewportBounds.contains(p.lat, p.lng))
+            .toList(growable: false);
+    final List<FogGeoPoint> passedPoints =
+        FogDevPreview.samplePassedPoints(geometry: _geometry)
+            .where((p) => viewportBounds.contains(p.lat, p.lng))
+            .toList(growable: false);
+
+    return _mergeHexPointsToSpecs(
+      resolution: resolution,
+      viewportBounds: viewportBounds,
+      unlockedPoints: unlockedPoints,
+      passedCenters: passedPoints,
+      expandPassedToRes10Cluster: false,
+      pendingPoints: FogDevPreview.samplePendingPoints(geometry: _geometry),
+    );
+  }
+
+  ({
+    List<FogPolygonSpec> specs,
+    double mergeMs,
+    int cellCount,
+    int holeCount,
+    int sourceRes10Count,
+    int fullClearedCount,
+    int partialClearedCount,
+  })
+  _buildShowcaseRegionalFogSpecs({required FogZoomLevel level}) {
+    _unlockedHexCache = const <FogHexCoord>{};
+    _unlockedCacheRes = null;
+
+    final Stopwatch sw = Stopwatch()..start();
+    final List<FogPolygonSpec> specs = level == FogZoomLevel.sigungu
+        ? FogDevPreview.buildSigunguPreviewSpecs(
+            geometry: _geometry,
+            config: _config,
+          )
+        : FogDevPreview.buildSidoPreviewSpecs(
+            geometry: _geometry,
+            config: _config,
+          );
+    sw.stop();
+
+    return (
+      specs: specs,
+      mergeMs: sw.elapsedMicroseconds / 1000.0,
+      cellCount: specs.length - 1,
+      holeCount: 1,
+      sourceRes10Count: 0,
+      fullClearedCount: 0,
+      partialClearedCount: 0,
+    );
+  }
+
+  Future<
+    ({
+      List<FogPolygonSpec> specs,
+      double mergeMs,
+      int cellCount,
+      int holeCount,
+      int sourceRes10Count,
+      int fullClearedCount,
+      int partialClearedCount,
+    })
+  >
+  _mergeHexPointsToSpecs({
+    required int resolution,
+    required FogBounds viewportBounds,
+    required Iterable<FogGeoPoint> unlockedPoints,
+    required Iterable<FogGeoPoint> passedCenters,
+    required bool expandPassedToRes10Cluster,
+    required Iterable<({double lat, double lng})> pendingPoints,
+  }) async {
+    // 1. 원본 res 10 해금 칸을 중복 제거한 뒤 현재 표시 해상도의 부모 칸별로 자식 개수를 집계한다.
+    final Set<FogHexCoord> unlockedRes10 = <FogHexCoord>{};
+    for (final FogGeoPoint pt in unlockedPoints) {
+      unlockedRes10.add(_geometry.hexCoordAt(pt.lat, pt.lng, resolution: 10));
+    }
+    final int sourceRes10Count = unlockedRes10.length;
+
+    final Set<FogHexCoord> unlockedHexes;
+    int fullClearedCount = 0;
+    int partialClearedCount = 0;
+    final Map<int, Set<FogHexCoord>> partialBuckets = <int, Set<FogHexCoord>>{
+      0: <FogHexCoord>{},
+      1: <FogHexCoord>{},
+      2: <FogHexCoord>{},
+    };
+
+    if (resolution == 10) {
+      unlockedHexes = unlockedRes10;
+      fullClearedCount = unlockedHexes.length;
+    } else {
+      final Map<FogHexCoord, int> childCountByParent = <FogHexCoord, int>{};
+      for (final FogHexCoord res10Coord in unlockedRes10) {
+        final FogGeoPoint center = _geometry.hexCenter(
+          res10Coord,
+          resolution: 10,
+        );
+        final FogHexCoord parent = _geometry.hexCoordAt(
+          center.lat,
+          center.lng,
+          resolution: resolution,
+        );
+        childCountByParent[parent] = (childCountByParent[parent] ?? 0) + 1;
+      }
+      unlockedHexes = childCountByParent.keys.toSet();
+
+      final int capacity = _geometry.expectedChildrenPerCell(resolution);
+      for (final MapEntry<FogHexCoord, int> entry
+          in childCountByParent.entries) {
+        final double ratio = (entry.value / capacity).clamp(0.0, 1.0);
+        final int bucket = FogRenderConfig.densityBucketForRatio(ratio);
+        if (bucket == 3) {
+          fullClearedCount++;
+        } else {
+          partialClearedCount++;
+          partialBuckets[bucket]!.add(entry.key);
+        }
+      }
+    }
+
+    _unlockedHexCache = unlockedHexes;
+    _unlockedCacheRes = resolution;
+
+    // 2. 지나친 칸을 현재 표시 격자에 맞춰 전개하되, 이미 해금(부분 포함)된 칸은 제외한다.
+    final Set<FogHexCoord> effectivePassedHexes = <FogHexCoord>{};
+    for (final FogGeoPoint center in passedCenters) {
+      final FogHexCoord centerCoord = _geometry.hexCoordAt(
+        center.lat,
+        center.lng,
+        resolution: resolution,
+      );
+      if (expandPassedToRes10Cluster) {
+        for (int dq = -1; dq <= 1; dq++) {
+          for (int dr = -1; dr <= 1; dr++) {
+            if ((dq + dr).abs() <= 1) {
+              final FogHexCoord sub = FogHexCoord(
+                centerCoord.q + dq,
+                centerCoord.r + dr,
+              );
+              if (!unlockedHexes.contains(sub)) {
+                effectivePassedHexes.add(sub);
+              }
+            }
+          }
+        }
+      } else if (!unlockedHexes.contains(centerCoord)) {
+        effectivePassedHexes.add(centerCoord);
+      }
+    }
+
+    // 3. 한반도 메인 안개에 해금 ∪ 지나친 전체 구멍을 뚫는다.
+    final Set<FogHexCoord> holeHexes = effectivePassedHexes.isEmpty
+        ? unlockedHexes
+        : <FogHexCoord>{...unlockedHexes, ...effectivePassedHexes};
+
+    final List<List<FogGeoPoint>> holeRings = holeHexes
+        .map((c) => _geometry.hexRingCcw(c, resolution: resolution))
+        .toList(growable: false);
+
+    final FogMergeResult mergeResult = holeRings.isEmpty
+        ? const FogMergeResult(
+            outerHoles: <List<FogGeoPoint>>[],
+            voidPolygons: <FogVoidPolygon>[],
+            mergedCellCount: 0,
+            elapsedMicros: 0,
+          )
+        : await compute(
+            mergeFogRingsIsolate,
+            FogMergeRequest(rings: holeRings, viewportBounds: viewportBounds),
+          );
+
+    final List<FogPolygonSpec> specs = <FogPolygonSpec>[
+      FogPolygonSpec(
+        id: 'fog_main',
+        coords: _geometry.koreaOuterRectCw(),
+        holes: mergeResult.outerHoles,
+        color: _config.mainFogColor,
+        outlineWidth: 0,
+        zIndex: _config.fogGlobalZIndex,
+      ),
+      for (int i = 0; i < mergeResult.voidPolygons.length; i++)
+        FogPolygonSpec(
+          id: 'fog_void_$i',
+          coords: mergeResult.voidPolygons[i].coords,
+          holes: mergeResult.voidPolygons[i].islandHoles,
+          color: _config.mainFogColor,
+          outlineWidth: 0,
+          zIndex: _config.fogGlobalZIndex,
+        ),
+    ];
+
+    double totalMergeMs = mergeResult.elapsedMillis;
+
+    // 4. res 9/8에서 덜 찬 부모 칸은 농도 버킷별로 병합해 옅은 안개를 덮는다.
+    for (final int bucket in <int>[0, 1, 2]) {
+      final Set<FogHexCoord> bucketCells = partialBuckets[bucket]!;
+      if (bucketCells.isEmpty) continue;
+
+      final List<List<FogGeoPoint>> bucketRings = bucketCells
+          .map((c) => _geometry.hexRingCcw(c, resolution: resolution))
+          .toList(growable: false);
+      final FogMergeResult bucketMerge = await compute(
+        mergeFogRingsIsolate,
+        FogMergeRequest(rings: bucketRings, viewportBounds: viewportBounds),
+      );
+      totalMergeMs += bucketMerge.elapsedMillis;
+
+      final List<FogFilledPolygon> filled = FogMerger.toFilledPolygons(
+        bucketMerge,
+      );
+      final double opacity = _config.partialFogOpacityForBucket(bucket);
+      for (int i = 0; i < filled.length; i++) {
+        specs.add(
+          FogPolygonSpec(
+            id: 'fog_density_b${bucket}_$i',
+            coords: filled[i].coordsCw,
+            holes: filled[i].holesCcw,
+            color: _config.fogBaseColor.withValues(alpha: opacity),
+            outlineWidth: 0,
+            zIndex: _config.fogGlobalZIndex,
+          ),
+        );
+      }
+    }
+
+    // 5. 지나친 칸 반투명 안개 + 민트 테두리
+    if (effectivePassedHexes.isNotEmpty) {
+      final List<List<FogGeoPoint>> passedRings = effectivePassedHexes
+          .map((c) => _geometry.hexRingCcw(c, resolution: resolution))
+          .toList(growable: false);
+      final FogMergeResult passedMerge = await compute(
+        mergeFogRingsIsolate,
+        FogMergeRequest(rings: passedRings, viewportBounds: viewportBounds),
+      );
+      totalMergeMs += passedMerge.elapsedMillis;
+      final List<FogFilledPolygon> passedPolys = FogMerger.toFilledPolygons(
+        passedMerge,
+      );
+      for (int i = 0; i < passedPolys.length; i++) {
+        specs.add(
+          FogPolygonSpec(
+            id: 'fog_passed_$i',
+            coords: passedPolys[i].coordsCw,
+            holes: passedPolys[i].holesCcw,
+            color: _config.passedFogColor,
+            outlineColor: _config.passedOutlineColor,
+            outlineWidth: _config.passedOutlineWidth,
+            zIndex: _config.fogGlobalZIndex,
+          ),
+        );
+      }
+    }
+
+    // 6. 개발·검증용 개별 육각 칸 경계선 (최대 maxRenderedCellOutlines개)
+    if (showCellBordersNotifier.value && unlockedHexes.isNotEmpty) {
+      final List<FogHexCoord> sortedCells = unlockedHexes.toList()
+        ..sort((a, b) => a.q != b.q ? a.q.compareTo(b.q) : a.r.compareTo(b.r));
+      final int limit = sortedCells.length > _config.maxRenderedCellOutlines
+          ? _config.maxRenderedCellOutlines
+          : sortedCells.length;
+      final Color outlineColor = resolution == 10
+          ? _config.cellOutlineColor
+          : _config.parentOutlineColor;
+
+      for (int i = 0; i < limit; i++) {
+        final List<FogGeoPoint> ringCw = _geometry
+            .hexRingCcw(sortedCells[i], resolution: resolution)
+            .reversed
+            .toList(growable: false);
+        specs.add(
+          FogPolygonSpec(
+            id: 'fog_grid_$i',
+            coords: ringCw,
+            color: const Color(0x00000000),
+            outlineColor: outlineColor,
+            outlineWidth: _config.cellOutlineWidth,
+            zIndex: _config.cellOutlineGlobalZIndex,
+          ),
+        );
+      }
+    }
+
+    // 7. 설계 5-5: 보류 칸("해금 확인 중")은 검은 안개를 유지한 채 amber 테두리만 그린다.
+    final Set<FogHexCoord> pendingHexes = <FogHexCoord>{};
+    for (final ({double lat, double lng}) pt in pendingPoints) {
+      final FogHexCoord coord = _geometry.hexCoordAt(
+        pt.lat,
+        pt.lng,
+        resolution: resolution,
+      );
+      if (!unlockedHexes.contains(coord)) {
+        pendingHexes.add(coord);
+      }
+    }
+    int pendingIdx = 0;
+    for (final FogHexCoord coord in pendingHexes) {
+      final List<FogGeoPoint> ringCw = _geometry
+          .hexRingCcw(coord, resolution: resolution)
+          .reversed
+          .toList(growable: false);
+      specs.add(
+        FogPolygonSpec(
+          id: 'fog_pending_${pendingIdx++}',
+          coords: ringCw,
+          color: _config.pendingFillColor,
+          outlineColor: _config.pendingOutlineColor,
+          outlineWidth: _config.pendingOutlineWidth,
+          zIndex: _config.pendingGlobalZIndex,
+        ),
+      );
+    }
+
+    return (
+      specs: specs,
+      mergeMs: totalMergeMs,
+      cellCount: unlockedHexes.length,
+      holeCount: mergeResult.outerHoles.length,
+      sourceRes10Count: sourceRes10Count,
+      fullClearedCount: fullClearedCount,
+      partialClearedCount: partialClearedCount,
+    );
+  }
+
+  Future<
+    ({
+      List<FogPolygonSpec> specs,
+      double mergeMs,
+      int cellCount,
+      int holeCount,
+      int sourceRes10Count,
+      int fullClearedCount,
+      int partialClearedCount,
+    })
+  >
+  _buildRegionalFogSpecs({
+    required RegionLevel level,
+    required FogBounds viewportBounds,
+  }) async {
+    _unlockedHexCache = const <FogHexCoord>{};
+    _unlockedCacheRes = null;
+
+    final Stopwatch sw = Stopwatch()..start();
+    final ConquestSummary summary = await _dependencies.conquestService
+        .getConquestSummary(_sourceMode);
+    final List<FogPolygonSpec> specs = FogRegionBuilder.build(
+      assetDb: _dependencies.conquestAssetDb,
+      summary: summary,
+      level: level,
+      viewportBounds: viewportBounds,
+      config: _config,
+    );
+    sw.stop();
+
+    return (
+      specs: specs,
+      mergeMs: sw.elapsedMicroseconds / 1000.0,
+      cellCount: specs.length,
+      holeCount: 0,
+      sourceRes10Count: 0,
+      fullClearedCount: 0,
+      partialClearedCount: 0,
+    );
+  }
+
+  Future<void> _applyDiff(
+    NaverMapController controller,
+    List<FogPolygonSpec> specs,
+  ) async {
+    final String nextRenderSignature = FogOverlayDiffer.buildCombinedSignature(
+      specs,
+    );
+    if (nextRenderSignature == _lastRenderSignature &&
+        _activeFogPolygons.length == specs.length) {
+      return;
+    }
+
+    final FogOverlayDiff diff = FogOverlayDiffer.diff(
+      activeSpecs: _activeFogSpecs,
+      nextSpecs: specs,
+    );
+
+    for (final FogPolygonUpdate update in diff.updates) {
+      final FogPolygonSpec spec = update.spec;
+      final NPolygonOverlay? existing = _activeFogPolygons[spec.id];
+      if (existing == null) continue;
+
+      if (update.coordsChanged) {
+        existing.setCoords(_toNLatLngs(spec.coords));
+      }
+      if (update.holesChanged) {
+        existing.setHoles(spec.holes.map(_toNLatLngs).toList(growable: false));
+      }
+      if (update.colorChanged) {
+        existing.setColor(spec.color);
+      }
+      if (update.outlineColorChanged) {
+        existing.setOutlineColor(spec.outlineColor);
+      }
+      if (update.outlineWidthChanged) {
+        existing.setOutlineWidth(spec.outlineWidth);
+      }
+      if (update.zIndexChanged) {
+        existing.setGlobalZIndex(spec.zIndex);
+      }
+      _activeFogSpecs[spec.id] = spec;
+    }
+
+    if (diff.toAdd.isNotEmpty) {
+      final Set<NAddableOverlay> overlaysToAdd = <NAddableOverlay>{};
+      for (final FogPolygonSpec spec in diff.toAdd) {
+        final NPolygonOverlay overlay = NPolygonOverlay(
+          id: spec.id,
+          coords: _toNLatLngs(spec.coords),
+          holes: spec.holes.map(_toNLatLngs).toList(growable: false),
+          color: spec.color,
+          outlineColor: spec.outlineColor,
+          outlineWidth: spec.outlineWidth,
+        )..setGlobalZIndex(spec.zIndex);
+        overlaysToAdd.add(overlay);
+        _activeFogPolygons[spec.id] = overlay;
+        _activeFogSpecs[spec.id] = spec;
+      }
+      await controller.addOverlayAll(overlaysToAdd);
+    }
+
+    for (final String staleId in diff.staleIds) {
+      final NPolygonOverlay? stale = _activeFogPolygons.remove(staleId);
+      _activeFogSpecs.remove(staleId);
+      if (stale != null) {
+        await controller.deleteOverlay(stale.info);
+      }
+    }
+
+    _activeSpecOrder
+      ..clear()
+      ..addAll(specs.map((s) => s.id));
+    _lastRenderSignature = nextRenderSignature;
+  }
+
+  Future<void> _syncUserLocationMarker() async {
+    final NaverMapController? controller = _mapController;
+    if (_disposed || controller == null) return;
+
+    final NLatLng pos = NLatLng(_currentLat, _currentLng);
+    final NMarker? existing = _userLocationMarker;
+    if (existing != null) {
+      existing.setPosition(pos);
+      return;
+    }
+
+    final NMarker marker = NMarker(
+      id: 'fog_user_location',
+      position: pos,
+      iconTintColor: AppColors.lime,
+      caption: const NOverlayCaption(
+        text: '내 위치',
+        color: AppColors.paper,
+        haloColor: AppColors.ink,
+        textSize: 12,
+      ),
+      isForceShowCaption: true,
+      isForceShowIcon: true,
+    )..setGlobalZIndex(_config.userLocationGlobalZIndex);
+    _userLocationMarker = marker;
+    await controller.addOverlay(marker);
+  }
+
+  Future<void> _syncPinMarkers(List<Pin> pins) async {
+    final NaverMapController? controller = _mapController;
+    if (_disposed || controller == null) return;
+
+    final Set<String> desiredIds = <String>{};
+    final Set<NAddableOverlay> toAdd = <NAddableOverlay>{};
+
+    for (final Pin pin in pins) {
+      final String markerId = 'pin_${pin.id}';
+      desiredIds.add(markerId);
+      final String captionText =
+          (pin.placeName != null && pin.placeName!.trim().isNotEmpty)
+          ? pin.placeName!.trim()
+          : '보물 핀';
+
+      final NMarker? existing = _activePinMarkers[markerId];
+      if (existing != null) {
+        final NLatLng nextPos = NLatLng(pin.lat, pin.lng);
+        if (existing.position != nextPos) {
+          existing.setPosition(nextPos);
+        }
+        if (existing.caption?.text != captionText) {
+          existing.setCaption(
+            NOverlayCaption(
+              text: captionText,
+              color: AppColors.paper,
+              haloColor: AppColors.ink,
+              textSize: 12,
+            ),
+          );
+        }
+      } else {
+        final NMarker marker = NMarker(
+          id: markerId,
+          position: NLatLng(pin.lat, pin.lng),
+          iconTintColor: AppColors.amber,
+          caption: NOverlayCaption(
+            text: captionText,
+            color: AppColors.paper,
+            haloColor: AppColors.ink,
+            textSize: 12,
+          ),
+        )..setGlobalZIndex(_config.pinGlobalZIndex);
+        if (onPinTapped != null) {
+          marker.setOnTapListener((_) => onPinTapped!(pin.id));
+        }
+        _activePinMarkers[markerId] = marker;
+        toAdd.add(marker);
+      }
+    }
+
+    if (toAdd.isNotEmpty) {
+      await controller.addOverlayAll(toAdd);
+    }
+
+    final List<String> staleIds = _activePinMarkers.keys
+        .where((id) => !desiredIds.contains(id))
+        .toList(growable: false);
+    for (final String staleId in staleIds) {
+      final NMarker? stale = _activePinMarkers.remove(staleId);
+      if (stale != null) {
+        await controller.deleteOverlay(stale.info);
+      }
+    }
+  }
+
+  static List<NLatLng> _toNLatLngs(List<FogGeoPoint> points) {
+    return points.map((p) => NLatLng(p.lat, p.lng)).toList(growable: false);
+  }
+
+  static bool _sameCoordSet(
+    Set<({double lat, double lng})> a,
+    Set<({double lat, double lng})> b,
+  ) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    return a.containsAll(b);
+  }
+
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _debounceTimer?.cancel();
+    _cameraSub?.cancel();
+    _unlockedCountSub?.cancel();
+    _passedCountSub?.cancel();
+    _pinsSub?.cancel();
+    if (_ownsZoomNotifier) {
+      zoomNotifier.dispose();
+    }
+    if (_ownsStatsNotifier) {
+      statsNotifier.dispose();
+    }
+    if (_ownsPreviewModeNotifier) {
+      previewModeNotifier.dispose();
+    }
+    if (_ownsShowCellBordersNotifier) {
+      showCellBordersNotifier.dispose();
+    }
+    _mapController = null;
+  }
+}
