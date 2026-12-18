@@ -1,0 +1,275 @@
+import 'package:flutter/painting.dart';
+
+import '../theme/app_tokens.dart';
+import 'fog_models.dart';
+
+/// 안개 렌더러 시각·타이밍 설정 (S1 PoC S25 Edge 실측 기본값).
+final class FogRenderConfig {
+  const FogRenderConfig({
+    this.fogBaseColor = AppColors.panel,
+    this.mainFogOpacity = 0.45,
+    this.passedFogOpacity = 0.25,
+    this.passedOutlineColor = const Color(0x9968DED4),
+    this.passedOutlineWidth = 1.2,
+    this.pendingFillColor = const Color(0x28FFCB78),
+    this.pendingOutlineColor = AppColors.amber,
+    this.pendingOutlineWidth = 2.4,
+    this.regionOutlineColor = const Color(0x8838586A),
+    this.regionOutlineWidth = 0.8,
+    this.cellOutlineColor = const Color(0x88C2FF75),
+    this.parentOutlineColor = const Color(0x9968DED4),
+    this.cellOutlineWidth = 1.0,
+    this.fogGlobalZIndex = 5,
+    this.cellOutlineGlobalZIndex = 7,
+    this.pendingGlobalZIndex = 10,
+    this.pinGlobalZIndex = 50,
+    this.userLocationGlobalZIndex = 60,
+    this.maxRenderedCellOutlines = 250,
+    this.viewportExpandScale = 1.5,
+    this.cameraIdleDebounceMs = 300,
+    this.unlockBatchDebounceMs = 120,
+  });
+
+  final Color fogBaseColor;
+  final double mainFogOpacity;
+  final double passedFogOpacity;
+  final Color passedOutlineColor;
+  final double passedOutlineWidth;
+  final Color pendingFillColor;
+  final Color pendingOutlineColor;
+  final double pendingOutlineWidth;
+  final Color regionOutlineColor;
+  final double regionOutlineWidth;
+  final Color cellOutlineColor;
+  final Color parentOutlineColor;
+  final double cellOutlineWidth;
+
+  final int fogGlobalZIndex;
+  final int cellOutlineGlobalZIndex;
+  final int pendingGlobalZIndex;
+  final int pinGlobalZIndex;
+  final int userLocationGlobalZIndex;
+  final int maxRenderedCellOutlines;
+
+  final double viewportExpandScale;
+  final int cameraIdleDebounceMs;
+  final int unlockBatchDebounceMs;
+
+  Color get mainFogColor => fogBaseColor.withValues(alpha: mainFogOpacity);
+  Color get passedFogColor => fogBaseColor.withValues(alpha: passedFogOpacity);
+
+  /// 부모 칸 내부 `res 10` 해금 비율(0.0~1.0)을 4단계 농도 버킷(0~3, 3=완전 해금)으로 나눈다.
+  static int densityBucketForRatio(double ratio) {
+    if (ratio >= 0.80) return 3;
+    if (ratio >= 0.50) return 2;
+    if (ratio >= 0.25) return 1;
+    return 0;
+  }
+
+  /// 부분 해금 버킷(0~2)에 대응하는 안개 불투명도 (비율이 높을수록 옅어짐).
+  double partialFogOpacityForBucket(int bucketIndex) {
+    return switch (bucketIndex) {
+      0 => mainFogOpacity * 0.78,
+      1 => mainFogOpacity * 0.54,
+      2 => mainFogOpacity * 0.28,
+      _ => 0.0,
+    };
+  }
+}
+
+/// 지도에 올릴 폴리곤 오버레이의 불변 명세.
+final class FogPolygonSpec {
+  FogPolygonSpec({
+    required this.id,
+    required List<FogGeoPoint> coords,
+    List<List<FogGeoPoint>> holes = const <List<FogGeoPoint>>[],
+    required this.color,
+    this.outlineColor = const Color(0xFF000000),
+    this.outlineWidth = 0.0,
+    required this.zIndex,
+  }) : coords = List<FogGeoPoint>.unmodifiable(coords),
+       holes = List<List<FogGeoPoint>>.unmodifiable(
+         holes.map(List<FogGeoPoint>.unmodifiable),
+       ),
+       signature = _buildSignature(
+         id: id,
+         coords: coords,
+         holes: holes,
+         color: color,
+         outlineColor: outlineColor,
+         outlineWidth: outlineWidth,
+         zIndex: zIndex,
+       );
+
+  final String id;
+  final List<FogGeoPoint> coords;
+  final List<List<FogGeoPoint>> holes;
+  final Color color;
+  final Color outlineColor;
+  final double outlineWidth;
+  final int zIndex;
+  final String signature;
+
+  FogPolygonSpec copyWithColor(Color nextColor) {
+    return FogPolygonSpec(
+      id: id,
+      coords: coords,
+      holes: holes,
+      color: nextColor,
+      outlineColor: outlineColor,
+      outlineWidth: outlineWidth,
+      zIndex: zIndex,
+    );
+  }
+
+  static String _buildSignature({
+    required String id,
+    required List<FogGeoPoint> coords,
+    required List<List<FogGeoPoint>> holes,
+    required Color color,
+    required Color outlineColor,
+    required double outlineWidth,
+    required int zIndex,
+  }) {
+    final StringBuffer buf = StringBuffer()
+      ..write(id)
+      ..write('|c=')
+      ..write(color.toARGB32())
+      ..write('|oc=')
+      ..write(outlineColor.toARGB32())
+      ..write('|ow=')
+      ..write(outlineWidth)
+      ..write('|z=')
+      ..write(zIndex)
+      ..write('|p=');
+    _appendRing(buf, coords);
+    buf
+      ..write('|h=')
+      ..write(holes.length);
+    for (final List<FogGeoPoint> hole in holes) {
+      buf.write(':');
+      _appendRing(buf, hole);
+    }
+    return buf.toString();
+  }
+
+  static void _appendRing(StringBuffer buf, List<FogGeoPoint> ring) {
+    buf.write(ring.length);
+    for (final FogGeoPoint pt in ring) {
+      buf
+        ..write(',')
+        ..write(pt.latMicro)
+        ..write('/')
+        ..write(pt.lngMicro);
+    }
+  }
+}
+
+/// 기존 오버레이 인스턴스를 detach 없이 인플레이스 갱신할 속성 집합.
+final class FogPolygonUpdate {
+  const FogPolygonUpdate({
+    required this.spec,
+    required this.coordsChanged,
+    required this.holesChanged,
+    required this.colorChanged,
+    required this.outlineColorChanged,
+    required this.outlineWidthChanged,
+    required this.zIndexChanged,
+  });
+
+  final FogPolygonSpec spec;
+  final bool coordsChanged;
+  final bool holesChanged;
+  final bool colorChanged;
+  final bool outlineColorChanged;
+  final bool outlineWidthChanged;
+  final bool zIndexChanged;
+
+  bool get hasAnyChange =>
+      coordsChanged ||
+      holesChanged ||
+      colorChanged ||
+      outlineColorChanged ||
+      outlineWidthChanged ||
+      zIndexChanged;
+}
+
+/// 기존 오버레이 상태와 다음 상태 사이의 최소 변경 계획.
+final class FogOverlayDiff {
+  const FogOverlayDiff({
+    required this.updates,
+    required this.toAdd,
+    required this.staleIds,
+  });
+
+  final List<FogPolygonUpdate> updates;
+  final List<FogPolygonSpec> toAdd;
+  final List<String> staleIds;
+
+  bool get isEmpty => updates.isEmpty && toAdd.isEmpty && staleIds.isEmpty;
+}
+
+/// 플리커링 방지를 위해 기존 `NPolygonOverlay`의 인플레이스 갱신·추가·사후 삭제를 계산한다.
+abstract final class FogOverlayDiffer {
+  static String buildCombinedSignature(List<FogPolygonSpec> specs) {
+    return specs.map((s) => s.signature).join(';;');
+  }
+
+  static FogOverlayDiff diff({
+    required Map<String, FogPolygonSpec> activeSpecs,
+    required List<FogPolygonSpec> nextSpecs,
+  }) {
+    final Set<String> desiredIds = <String>{};
+    final List<FogPolygonUpdate> updates = <FogPolygonUpdate>[];
+    final List<FogPolygonSpec> toAdd = <FogPolygonSpec>[];
+
+    for (final FogPolygonSpec spec in nextSpecs) {
+      desiredIds.add(spec.id);
+      final FogPolygonSpec? prev = activeSpecs[spec.id];
+      if (prev == null) {
+        toAdd.add(spec);
+        continue;
+      }
+      if (prev.signature == spec.signature) {
+        continue;
+      }
+
+      final FogPolygonUpdate update = FogPolygonUpdate(
+        spec: spec,
+        coordsChanged: !samePoints(prev.coords, spec.coords),
+        holesChanged: !sameHoles(prev.holes, spec.holes),
+        colorChanged: prev.color != spec.color,
+        outlineColorChanged: prev.outlineColor != spec.outlineColor,
+        outlineWidthChanged: prev.outlineWidth != spec.outlineWidth,
+        zIndexChanged: prev.zIndex != spec.zIndex,
+      );
+      if (update.hasAnyChange) {
+        updates.add(update);
+      }
+    }
+
+    final List<String> staleIds = activeSpecs.keys
+        .where((id) => !desiredIds.contains(id))
+        .toList(growable: false);
+
+    return FogOverlayDiff(updates: updates, toAdd: toAdd, staleIds: staleIds);
+  }
+
+  static bool samePoints(List<FogGeoPoint> a, List<FogGeoPoint> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (int i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  static bool sameHoles(List<List<FogGeoPoint>> a, List<List<FogGeoPoint>> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (int i = 0; i < a.length; i++) {
+      if (!samePoints(a[i], b[i])) return false;
+    }
+    return true;
+  }
+}

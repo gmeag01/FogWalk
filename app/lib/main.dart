@@ -1,5 +1,4 @@
-import 'dart:math' as math;
-
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
@@ -10,6 +9,7 @@ import 'conquest/widgets/current_dong_conquest_banner.dart';
 import 'conquest/widgets/regions_screen.dart';
 import 'data/models/data_source_mode.dart';
 import 'flavor.dart';
+import 'fog/fog.dart';
 import 'onboarding/onboarding_models.dart';
 import 'onboarding/widgets/onboarding_intro_screen.dart';
 import 'onboarding/widgets/permission_onboarding_hub.dart';
@@ -20,7 +20,6 @@ import 'pins/widgets/pin_editor_sheet.dart';
 import 'theme/app_icons.dart';
 import 'theme/app_theme.dart';
 import 'theme/app_tokens.dart';
-import 'theme/fogwalk_mascot.dart';
 import 'theme/fold_constrained_layout.dart';
 
 Future<void> main() async {
@@ -29,6 +28,7 @@ Future<void> main() async {
   await SystemChrome.setPreferredOrientations(const <DeviceOrientation>[
     DeviceOrientation.portraitUp,
   ]);
+  await NaverMapBootstrap.initialize();
   final AppDependencies deps = await AppDependencies.initializeLocal();
   final bool onboardingCompleted = await deps.onboardingService
       .isOnboardingCompleted();
@@ -110,6 +110,8 @@ class FogExplorerHomeShell extends StatefulWidget {
 class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
   static const Uuid _uuid = Uuid();
 
+  final FogMapController _fogMapController = FogMapController();
+
   DataSourceMode _sourceMode = isDemoBuild
       ? DataSourceMode.demo
       : DataSourceMode.real;
@@ -130,6 +132,12 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
   void initState() {
     super.initState();
     _loadModeAndStats();
+  }
+
+  @override
+  void dispose() {
+    _fogMapController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadModeAndStats() async {
@@ -167,6 +175,7 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
     );
     setState(() => _sourceMode = nextMode);
     await _refreshConquestHud();
+    _fogMapController.refreshFog(immediate: true);
   }
 
   /// 와이어프레임 `04 (#ready)` -> `[탐험 ON]`: `ONB-2` 권한 순차 요청 후 `#map` 진입.
@@ -241,9 +250,19 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
         .showSnackBar(const SnackBar(content: Text('탐험 기록이 다이어리에 저장되었습니다.')));
   }
 
+  ({double lat, double lng}) _simulatedPointForStep(int step) {
+    return (
+      lat: 37.5446 + (step % 4) * 0.0012,
+      lng: 127.0557 + (step ~/ 4) * 0.0014,
+    );
+  }
+
   Future<void> _simulateWalkUnlock() async {
-    final double lat = 37.5446 + (_simStepCounter % 4) * 0.0012;
-    final double lng = 127.0557 + (_simStepCounter ~/ 4) * 0.0014;
+    final ({double lat, double lng}) point = _simulatedPointForStep(
+      _simStepCounter,
+    );
+    final double lat = point.lat;
+    final double lng = point.lng;
     _simStepCounter++;
 
     final int cell10 = widget.dependencies.cellResolver.cellAt(lat, lng, 10);
@@ -262,11 +281,14 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
       }
     });
     await _refreshConquestHud();
+    _fogMapController.refreshFog();
+    await _fogMapController.moveToLocation(lat, lng);
   }
 
   Future<void> _resetDemoData() async {
     await widget.dependencies.demoDataManager.resetAllDemoData();
     await _refreshConquestHud();
+    _fogMapController.refreshFog(immediate: true);
     if (!mounted) return;
     ScaffoldMessenger.of(
       context,
@@ -275,7 +297,12 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
 
   Future<void> _openPinEditor({
     PinPickMethod method = PinPickMethod.myLocation,
+    double? lat,
+    double? lng,
+    String? initialPlaceName,
   }) async {
+    final double targetLat = lat ?? _currentLat;
+    final double targetLng = lng ?? _currentLng;
     final bool? saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -285,9 +312,10 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
         onboardingService: widget.dependencies.onboardingService,
         source: _sourceMode,
         pickMethod: method,
-        lat: _currentLat,
-        lng: _currentLng,
+        lat: targetLat,
+        lng: targetLng,
         dongName: _currentDongProgress?.dongName,
+        initialPlaceName: initialPlaceName,
         accuracyM: method == PinPickMethod.myLocation ? 8.5 : null,
         fixedAtMs: method == PinPickMethod.myLocation
             ? DateTime.now().millisecondsSinceEpoch
@@ -355,84 +383,71 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
       body: Stack(
         fit: StackFit.expand,
         children: [
-          // 1) 배경: 네이버 지도 + 역안개 자리 (와이어프레임 육각 안개 프리뷰)
-          GestureDetector(
-            onLongPress: () => _openPinEditor(method: PinPickMethod.longPress),
-            child: CustomPaint(
-              painter: _WireframeHexFogMapPainter(
-                unlockedSteps: _simStepCounter,
-                isExploring: _isExploring,
+          // 1) 배경: 네이버 지도 + 무플리커링 역안개 렌더러 (A파트)
+          Positioned.fill(
+            child: FogMapView(
+              dependencies: widget.dependencies,
+              sourceMode: _sourceMode,
+              currentLat: _currentLat,
+              currentLng: _currentLng,
+              pendingPoints: _isExploring
+                  ? <({double lat, double lng})>{
+                      _simulatedPointForStep(_simStepCounter),
+                    }
+                  : const <({double lat, double lng})>{},
+              controller: _fogMapController,
+              onMapLongTapped: (double lat, double lng) => _openPinEditor(
+                method: PinPickMethod.longPress,
+                lat: lat,
+                lng: lng,
               ),
-              child: const SizedBox.expand(),
+              onSymbolTapped: (double lat, double lng, String placeName) =>
+                  _openPinEditor(
+                    method: PinPickMethod.symbol,
+                    lat: lat,
+                    lng: lng,
+                    initialPlaceName: placeName,
+                  ),
+              onPinTapped: (_) => _openDiary(initialTabIndex: 1),
             ),
           ),
 
-          // 중앙 여우 탐험가 현위치 마커 + 해금 확인 중 배지(탐험 중일 때)
-          Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (_isExploring) ...[
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.ink,
-                      borderRadius: BorderRadius.circular(AppRadius.pill),
-                      border: Border.all(
-                        color: AppColors.amber.withValues(alpha: 0.7),
-                      ),
-                    ),
-                    child: const Text(
-                      '해금 확인 중',
-                      style: TextStyle(
-                        color: AppColors.amber,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
+          // C파트 검증용 도보 1칸 해금 트리거 필 (지도 중앙을 가리지 않도록 좌하단 배치)
+          Positioned(
+            left: 16,
+            bottom: 224,
+            child: Material(
+              color: AppColors.ink.withValues(alpha: 0.92),
+              borderRadius: BorderRadius.circular(AppRadius.pill),
+              child: InkWell(
+                onTap: _simulateWalkUnlock,
+                borderRadius: BorderRadius.circular(AppRadius.pill),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
                   ),
-                  const SizedBox(height: 12),
-                ],
-                const FogWalkHeroMascot(size: 112),
-                const SizedBox(height: 10),
-                // C파트 테스트용 도보 1칸 해금 트리거 필
-                Material(
-                  color: AppColors.ink.withValues(alpha: 0.92),
-                  borderRadius: BorderRadius.circular(AppRadius.pill),
-                  child: InkWell(
-                    onTap: _simulateWalkUnlock,
+                  decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(AppRadius.pill),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 8,
+                    border: Border.all(color: AppColors.edge),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(AppIcons.walk, size: 15, color: AppColors.lime),
+                      SizedBox(width: 6),
+                      Text(
+                        '성수2가3동 도보 칸 1개 해금 테스트',
+                        style: TextStyle(
+                          color: AppColors.paper,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(AppRadius.pill),
-                        border: Border.all(color: AppColors.edge),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(AppIcons.walk, size: 15, color: AppColors.lime),
-                          SizedBox(width: 6),
-                          Text(
-                            '성수2가3동 도보 칸 1개 해금 테스트',
-                            style: TextStyle(
-                              color: AppColors.paper,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                    ],
                   ),
                 ),
-              ],
+              ),
             ),
           ),
 
@@ -456,8 +471,34 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
                     ),
                     const SizedBox(height: 8),
                     Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
                       children: [
+                        if (_isExploring)
+                          IgnorePointer(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.ink.withValues(alpha: 0.92),
+                                borderRadius: BorderRadius.circular(
+                                  AppRadius.pill,
+                                ),
+                                border: Border.all(
+                                  color: AppColors.amber.withValues(alpha: 0.7),
+                                ),
+                              ),
+                              child: const Text(
+                                '해금 확인 중',
+                                style: TextStyle(
+                                  color: AppColors.amber,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
+                        const Spacer(),
                         if (isDemo) ...[
                           _FloatingMiniChip(
                             label: 'DEMO 초기화',
@@ -475,6 +516,11 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
                         ),
                       ],
                     ),
+                    if (NaverMapBootstrap.isInitialized &&
+                        (kDebugMode || isDemoBuild)) ...[
+                      const SizedBox(height: 6),
+                      FogDebugHudBar(controller: _fogMapController),
+                    ],
                   ],
                 ),
               ),
@@ -489,7 +535,10 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
               children: [
                 _MapCircleButton(
                   tooltip: '나침반(북쪽 정렬)',
-                  onTap: _refreshConquestHud,
+                  onTap: () {
+                    _fogMapController.resetNorth();
+                    _refreshConquestHud();
+                  },
                   child: const Icon(
                     Icons.explore_rounded,
                     color: AppColors.red,
@@ -499,7 +548,11 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
                 const SizedBox(height: 8),
                 _MapCircleButton(
                   tooltip: '내 위치',
-                  onTap: _simulateWalkUnlock,
+                  onTap: () => _fogMapController.moveToLocation(
+                    _currentLat,
+                    _currentLng,
+                    zoom: 15.6,
+                  ),
                   child: const Icon(
                     AppIcons.gps,
                     color: AppColors.lime,
@@ -760,83 +813,5 @@ class _PermissionsAndPocScreen extends StatelessWidget {
         onReplayIntroRequested: onReplayOnboarding,
       ),
     );
-  }
-}
-
-/// 와이어프레임(`01/04`)의 육각형 안개 배경 프리뷰 페인터 (A파트 네이버 지도 연동 전 C파트용).
-class _WireframeHexFogMapPainter extends CustomPainter {
-  const _WireframeHexFogMapPainter({
-    required this.unlockedSteps,
-    required this.isExploring,
-  });
-
-  final int unlockedSteps;
-  final bool isExploring;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = AppColors.fogDark);
-
-    const double r = 42.0;
-    final double dx = r * math.sqrt(3);
-    final double dy = r * 1.5;
-
-    final Paint fillA = Paint()..color = AppColors.fogHexFill;
-    final Paint fillB = Paint()..color = const Color(0xFF163043);
-    final Paint stroke = Paint()
-      ..color = AppColors.fogHexStroke
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.0;
-
-    int row = 0;
-    for (double y = -r; y < size.height + r; y += dy) {
-      final double xOffset = row.isOdd ? dx / 2 : 0;
-      int col = 0;
-      for (double x = -dx; x < size.width + dx; x += dx) {
-        final Path hex = _hexPath(Offset(x + xOffset, y), r);
-        canvas.drawPath(hex, (row + col) % 3 == 0 ? fillB : fillA);
-        canvas.drawPath(hex, stroke);
-        col++;
-      }
-      row++;
-    }
-
-    // 탐험 중일 때 보류 칸(amber 테두리) 1개 표시
-    if (isExploring) {
-      final Offset pendingCenter = Offset(
-        size.width * 0.62,
-        size.height * 0.36,
-      );
-      final Path pendingHex = _hexPath(pendingCenter, r * 0.96);
-      canvas.drawPath(
-        pendingHex,
-        Paint()
-          ..color = AppColors.amber
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.4,
-      );
-    }
-  }
-
-  Path _hexPath(Offset c, double r) {
-    final Path p = Path();
-    for (int i = 0; i < 6; i++) {
-      final double angle = (math.pi / 3) * i - math.pi / 2;
-      final double x = c.dx + r * math.cos(angle);
-      final double y = c.dy + r * math.sin(angle);
-      if (i == 0) {
-        p.moveTo(x, y);
-      } else {
-        p.lineTo(x, y);
-      }
-    }
-    p.close();
-    return p;
-  }
-
-  @override
-  bool shouldRepaint(covariant _WireframeHexFogMapPainter oldDelegate) {
-    return oldDelegate.unlockedSteps != unlockedSteps ||
-        oldDelegate.isExploring != isExploring;
   }
 }
