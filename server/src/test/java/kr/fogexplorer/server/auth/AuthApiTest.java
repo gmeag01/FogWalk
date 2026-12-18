@@ -34,6 +34,10 @@ class AuthApiTest extends ApiTestSupport {
         .andExpect(jsonPath("$.fields.password").exists());
     postJson("/api/auth/signup", creds(newLoginId(), "onlyletters"))
         .andExpect(jsonPath("$.fields.password").exists());
+    // 32자지만 92바이트라 BCrypt 상한(72바이트)을 넘는다
+    postJson("/api/auth/signup", creds(newLoginId(), "a1" + "가".repeat(30)))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.fields.password").exists());
     postJson("/api/auth/signup", "{not json")
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
