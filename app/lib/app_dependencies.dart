@@ -28,11 +28,15 @@ final class AppDependencies {
        sessionRepository = SessionRepository(database),
        trackPointRepository = TrackPointRepository(database),
        settingsRepository = SettingsRepository(database),
-       demoDataManager = DemoDataManager(database),
-       backupDataRepository = BackupDataRepository(database) {
+       demoDataManager = DemoDataManager(database) {
     conquestService = ConquestService(
       cellRepository: cellRepository,
       assetDb: conquestAssetDb,
+    );
+    backupDataRepository = BackupDataRepository(
+      database,
+      conquestService,
+      cellResolver,
     );
     pinService = PinService(
       pinRepository: pinRepository,
@@ -57,9 +61,9 @@ final class AppDependencies {
   final TrackPointRepository trackPointRepository;
   final SettingsRepository settingsRepository;
   final DemoDataManager demoDataManager;
-  final BackupDataRepository backupDataRepository;
 
   late final ConquestService conquestService;
+  late final BackupDataRepository backupDataRepository;
   late final PinService pinService;
   late final OnboardingService onboardingService;
 
