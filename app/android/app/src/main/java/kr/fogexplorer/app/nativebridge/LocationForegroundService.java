@@ -6,8 +6,10 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.hardware.Sensor;
@@ -26,6 +28,10 @@ import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
 
+import com.google.android.gms.location.ActivityRecognition;
+import com.google.android.gms.location.ActivityRecognitionClient;
+import com.google.android.gms.location.ActivityRecognitionResult;
+import com.google.android.gms.location.DetectedActivity;
 import com.google.android.gms.location.FusedLocationProviderClient;
 import com.google.android.gms.location.LocationCallback;
 import com.google.android.gms.location.LocationRequest;
@@ -56,6 +62,9 @@ public final class LocationForegroundService extends Service implements SensorEv
     private static final long LOCATION_INTERVAL_MS = 5000L;
     private static final long MIN_LOCATION_INTERVAL_MS = 2000L;
     private static final float MIN_UPDATE_DISTANCE_M = 5.0f;
+    private static final long ACTIVITY_DETECTION_INTERVAL_MS = 10000L;
+    private static final String ACTION_ACTIVITY_UPDATE =
+            "kr.fogexplorer.app.action.ACTIVITY_UPDATE";
 
     public interface TraceListener {
         void onTraceJsonLine(@NonNull String jsonLine);
@@ -70,6 +79,25 @@ public final class LocationForegroundService extends Service implements SensorEv
     private SensorManager sensorManager;
     @Nullable
     private Sensor stepDetectorSensor;
+    private ActivityRecognitionClient activityRecognitionClient;
+    @Nullable
+    private PendingIntent activityPendingIntent;
+    private final BroadcastReceiver activityReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null || !ActivityRecognitionResult.hasResult(intent)) {
+                return;
+            }
+            ActivityRecognitionResult result = ActivityRecognitionResult.extractResult(intent);
+            if (result == null) {
+                return;
+            }
+            String kind = mapActivityKind(result.getMostProbableActivity().getType());
+            if (kind != null) {
+                emitActivitySample(SystemClock.elapsedRealtime(), kind);
+            }
+        }
+    };
 
     public static void setTraceListener(@Nullable TraceListener listener) {
         traceListener = listener;
@@ -83,6 +111,7 @@ public final class LocationForegroundService extends Service implements SensorEv
     public void onCreate() {
         super.onCreate();
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this);
+        activityRecognitionClient = ActivityRecognition.getClient(this);
         sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
         if (sensorManager != null) {
             stepDetectorSensor = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR);
@@ -114,6 +143,7 @@ public final class LocationForegroundService extends Service implements SensorEv
         if (RUNNING.compareAndSet(false, true)) {
             startLocationUpdates();
             startStepSensor();
+            startActivityRecognition();
         }
         return START_STICKY;
     }
@@ -123,6 +153,7 @@ public final class LocationForegroundService extends Service implements SensorEv
         RUNNING.set(false);
         stopLocationUpdates();
         stopStepSensor();
+        stopActivityRecognition();
         super.onDestroy();
     }
 
@@ -198,6 +229,77 @@ public final class LocationForegroundService extends Service implements SensorEv
         }
     }
 
+    private void startActivityRecognition() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            boolean hasActivityRecognition = ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.ACTIVITY_RECOGNITION
+            ) == PackageManager.PERMISSION_GRANTED;
+            if (!hasActivityRecognition) {
+                Log.w(TAG, "ACTIVITY_RECOGNITION permission not granted; activity updates skipped.");
+                return;
+            }
+        }
+        IntentFilter filter = new IntentFilter(ACTION_ACTIVITY_UPDATE);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(activityReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(activityReceiver, filter);
+        }
+
+        Intent intent = new Intent(ACTION_ACTIVITY_UPDATE);
+        intent.setPackage(getPackageName());
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            flags |= PendingIntent.FLAG_MUTABLE;
+        }
+        activityPendingIntent = PendingIntent.getBroadcast(this, 0, intent, flags);
+        try {
+            activityRecognitionClient.requestActivityUpdates(
+                    ACTIVITY_DETECTION_INTERVAL_MS,
+                    activityPendingIntent
+            );
+        } catch (SecurityException e) {
+            Log.e(TAG, "Failed to request activity updates", e);
+        }
+    }
+
+    private void stopActivityRecognition() {
+        if (activityPendingIntent != null) {
+            try {
+                activityRecognitionClient.removeActivityUpdates(activityPendingIntent);
+            } catch (SecurityException e) {
+                Log.w(TAG, "Failed to remove activity updates", e);
+            }
+            activityPendingIntent = null;
+        }
+        try {
+            unregisterReceiver(activityReceiver);
+        } catch (IllegalArgumentException ignored) {
+            // Receiver was not registered.
+        }
+    }
+
+    @Nullable
+    private static String mapActivityKind(int detectedType) {
+        switch (detectedType) {
+            case DetectedActivity.WALKING:
+                return "WALKING";
+            case DetectedActivity.ON_FOOT:
+                return "ON_FOOT";
+            case DetectedActivity.RUNNING:
+                return "RUNNING";
+            case DetectedActivity.IN_VEHICLE:
+                return "IN_VEHICLE";
+            case DetectedActivity.ON_BICYCLE:
+                return "ON_BICYCLE";
+            case DetectedActivity.STILL:
+                return "STILL";
+            default:
+                return null;
+        }
+    }
+
     @Override
     public void onSensorChanged(SensorEvent event) {
         if (event == null || event.sensor == null) {
@@ -245,6 +347,18 @@ public final class LocationForegroundService extends Service implements SensorEv
             dispatchLine(json.toString());
         } catch (JSONException e) {
             Log.e(TAG, "Failed to encode step sample", e);
+        }
+    }
+
+    private void emitActivitySample(long tMs, @NonNull String kind) {
+        JSONObject json = new JSONObject();
+        try {
+            json.put("type", "act");
+            json.put("t", tMs);
+            json.put("kind", kind);
+            dispatchLine(json.toString());
+        } catch (JSONException e) {
+            Log.e(TAG, "Failed to encode activity sample", e);
         }
     }
 
