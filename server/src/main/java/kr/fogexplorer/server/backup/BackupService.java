@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.util.List;
 import java.util.UUID;
 import kr.fogexplorer.server.common.ApiException;
+import kr.fogexplorer.server.user.User;
 import kr.fogexplorer.server.user.UserRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -34,11 +35,24 @@ public class BackupService {
         HttpStatus.CONTENT_TOO_LARGE, "BACKUP_TOO_LARGE", "백업 파일이 10MB를 넘습니다.");
   }
 
+  /** 받은 파일을 최신 백업과 합쳐 새 백업으로 저장한다(BAK-6). 첫 백업은 받은 그대로 둔다. */
   @Transactional
   public BackupResponse upload(long userId, byte[] gzip) {
+    // 사용자 행을 잠가 같은 사용자의 업로드를 하나씩 처리한다. 동시에 합치면 한쪽 내용이 빠진다
+    User user = users.lockById(userId).orElseThrow();
     BackupFile.Summary summary = BackupFile.inspect(gzip, json);
-    Backup saved =
-        backups.save(new Backup(users.getReferenceById(userId), summary, gzip, clock.instant()));
+    byte[] data =
+        backups
+            .findFirstByUser_IdOrderByCreatedAtDesc(userId)
+            .map(latest -> BackupFile.merge(latest.getData(), gzip, json))
+            .orElse(gzip);
+    if (data != gzip) {
+      if (data.length > MAX_UPLOAD_BYTES) {
+        throw tooLarge();
+      }
+      summary = BackupFile.inspect(data, json);
+    }
+    Backup saved = backups.save(new Backup(user, summary, data, clock.instant()));
     // 사용자당 최근 5개만 남긴다(BAK-6)
     List<UUID> old =
         backups.listNewestFirst(userId).stream()

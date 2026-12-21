@@ -9,11 +9,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.jayway.jsonpath.JsonPath;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 import kr.fogexplorer.server.ApiTestSupport;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,6 +45,17 @@ class BackupApiTest extends ApiTestSupport {
       gz.write(json.getBytes(StandardCharsets.UTF_8));
     }
     return out.toByteArray();
+  }
+
+  private String latestJson() throws Exception {
+    byte[] body =
+        mvc.perform(get("/api/backups/latest").header("Authorization", token))
+            .andReturn()
+            .getResponse()
+            .getContentAsByteArray();
+    try (GZIPInputStream in = new GZIPInputStream(new ByteArrayInputStream(body))) {
+      return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+    }
   }
 
   private ResultActions upload(byte[] body) throws Exception {
@@ -75,7 +89,7 @@ class BackupApiTest extends ApiTestSupport {
   }
 
   @Test
-  void downloadReturnsUploadedBytesUnchanged() throws Exception {
+  void downloadReturnsFirstBackupUnchangedAndLaterOnesMerged() throws Exception {
     byte[] first = gzip(example);
     byte[] second = gzip(example.replace("\"0.1.0\"", "\"0.2.0\""));
     String firstId = uploadedId(first);
@@ -85,8 +99,8 @@ class BackupApiTest extends ApiTestSupport {
         .andExpect(status().isOk())
         .andExpect(content().contentType("application/gzip"))
         .andExpect(header().string("X-Backup-Id", secondId))
-        .andExpect(header().exists("X-Backup-Created-At"))
-        .andExpect(content().bytes(second));
+        .andExpect(header().exists("X-Backup-Created-At"));
+    assertThat(read(latestJson(), "$.app.version")).isEqualTo("0.2.0");
     mvc.perform(get("/api/backups/" + firstId).header("Authorization", token))
         .andExpect(content().bytes(first));
     mvc.perform(get("/api/backups").header("Authorization", token))
@@ -105,6 +119,36 @@ class BackupApiTest extends ApiTestSupport {
         .andExpect(jsonPath("$.code").value("BACKUP_NOT_FOUND"));
     mvc.perform(get("/api/backups/latest").header("Authorization", other))
         .andExpect(status().isNotFound());
+  }
+
+  @Test
+  void mergesUploadIntoLatestBackup() throws Exception {
+    upload(gzip(example)).andExpect(status().isCreated());
+    // 다른 기기: 같은 칸을 더 일찍 열었고, 새 칸 하나, 같은 핀을 나중에 고침, 다른 탐험 기록
+    String deviceB =
+        example
+            .replace(
+                "[ [\"8a30e1ca8b47fff\", 1766889120000] ]",
+                "[ [\"8a30e1ca8b47fff\", 1766889000000], [\"8a30e1ca8b4ffff\", 1766889500000] ]")
+            .replace("1766889455000", "1766889999000")
+            .replace("창가 자리", "B 메모")
+            .replace("c41d2b7a-8f6e-4a3b-9d2c-1e0f5a6b7c8d", "d52e3c8b-9f7f-4b4c-8e3d-2f1a6b7c8d9e");
+    upload(gzip(deviceB))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.summary.visitedCells").value(2))
+        .andExpect(jsonPath("$.summary.pins").value(1))
+        .andExpect(jsonPath("$.summary.sessions").value(2));
+    // 예전 기기가 고치기 전 핀을 다시 올려도 나중에 고친 핀이 남는다
+    upload(gzip(example)).andExpect(status().isCreated());
+
+    String merged = latestJson();
+    List<List<Object>> cells = JsonPath.read(merged, "$.visitedCells");
+    assertThat(cells)
+        .containsExactly(
+            List.of("8a30e1ca8b47fff", 1766889000000L), List.of("8a30e1ca8b4ffff", 1766889500000L));
+    assertThat(read(merged, "$.pins[0].memo")).isEqualTo("B 메모");
+    assertThat(read(merged, "$.sessions.length()")).isEqualTo("2");
+    assertThat(read(merged, "$.passedCells.length()")).isEqualTo("1");
   }
 
   @Test

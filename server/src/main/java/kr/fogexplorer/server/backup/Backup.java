@@ -13,7 +13,7 @@ import java.time.Instant;
 import java.util.UUID;
 import kr.fogexplorer.server.user.User;
 
-/** 명세서 6-1 {@code backups}. 업로드한 gzip 바이트를 고치지 않고 그대로 둔다. */
+/** 명세서 6-1 {@code backups}. data는 업로드를 직전 백업과 합친 gzip 파일이다(7-4). */
 @Entity
 @Table(name = "backups")
 public class Backup {
