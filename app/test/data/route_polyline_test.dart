@@ -19,5 +19,9 @@ void main() {
     expect(SessionRepository.decodeRoutePoints(null), isEmpty);
     expect(SessionRepository.decodeRoutePoints(''), isEmpty);
     expect(SessionRepository.decodeRoutePoints('_p~iF'), isEmpty);
+    expect(
+      SessionRepository.decodeRoutePoints('[{"lat":37.5,"lng":127.0}]'),
+      isEmpty,
+    );
   });
 }

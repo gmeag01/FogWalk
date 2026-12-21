@@ -133,7 +133,8 @@ class SessionRepository {
 
   /// Encoded Polyline 문자열을 불변 좌표 목록으로 바꾼다. 깨진 문자열이면 읽은 데까지만 돌려준다.
   static List<({double lat, double lng})> decodeRoutePoints(String? encoded) {
-    if (encoded == null || encoded.isEmpty) {
+    // 예전 JSON 좌표 배열 형식은 버린다. 한반도 좌표의 폴리라인은 '['로 시작할 수 없다.
+    if (encoded == null || encoded.isEmpty || encoded.startsWith('[')) {
       return const <({double lat, double lng})>[];
     }
     final List<({double lat, double lng})> result =
