@@ -101,9 +101,10 @@ void main() {
     expect(s.walkDistanceM, 1200.5);
     expect(s.walkDurationS, 900);
     expect(s.steps, 1500);
+    // Encoded Polyline 정밀도 5라 소수 다섯째 자리로 반올림된다
     expect(saved.routePoints, [
-      (lat: 37.500005, lng: 127.0),
-      (lat: 37.500005, lng: 127.001),
+      (lat: 37.50001, lng: 127.0),
+      (lat: 37.50001, lng: 127.001),
     ]);
     expect(recorder.isRecording, isFalse);
   });

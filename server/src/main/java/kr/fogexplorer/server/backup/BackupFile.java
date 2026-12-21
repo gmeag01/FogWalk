@@ -1,18 +1,26 @@
 package kr.fogexplorer.server.backup;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
 import kr.fogexplorer.server.common.ApiException;
 import org.springframework.http.HttpStatus;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
-/** 백업 파일 형식 v1(명세서 8장)을 검사하고 목록용 요약을 센다. 내용은 고치지 않는다. */
+/** 백업 파일 형식 v1(명세서 8장)을 검사하고, 목록용 요약을 세고, 두 백업을 합친다(8-4). */
 final class BackupFile {
 
   static final int FORMAT_VERSION = 1;
@@ -34,16 +42,7 @@ final class BackupFile {
   private BackupFile() {}
 
   static Summary inspect(byte[] gzip, ObjectMapper json) {
-    JsonNode root;
-    try (InputStream in = new GZIPInputStream(new ByteArrayInputStream(gzip))) {
-      byte[] raw = in.readNBytes(MAX_JSON_BYTES + 1);
-      if (raw.length > MAX_JSON_BYTES) {
-        throw BackupService.tooLarge();
-      }
-      root = json.readTree(raw);
-    } catch (IOException | JacksonException e) {
-      throw invalid("gzip으로 압축한 JSON이 아닙니다.");
-    }
+    JsonNode root = read(gzip, json);
     if (root == null || !root.isObject()) {
       throw invalid("최상위가 JSON 객체가 아닙니다.");
     }
@@ -81,6 +80,70 @@ final class BackupFile {
         cells(root, "passedCells"),
         items(root, "pins"),
         items(root, "sessions"));
+  }
+
+  /**
+   * 저장된 최신 백업에 새 업로드를 합친다. 명세서 8-4 규칙 2(칸 합집합, 이른 first_at), 4(핀은 updatedAt이 큰 쪽, 같으면 새
+   * 업로드), 5(탐험 기록은 없을 때만 추가). 최상위의 나머지 값은 새 업로드를 따른다. 두 파일 모두 {@link #inspect}를 통과한
+   * 것이어야 한다.
+   */
+  static byte[] merge(byte[] storedGzip, byte[] incomingGzip, ObjectMapper json) {
+    JsonNode stored = read(storedGzip, json);
+    ObjectNode merged = (ObjectNode) read(incomingGzip, json);
+    for (String field : List.of("visitedCells", "passedCells")) {
+      Map<String, Long> firstAt = new LinkedHashMap<>();
+      for (JsonNode pair : stored.get(field)) {
+        firstAt.merge(pair.get(0).asString(), pair.get(1).asLong(), Math::min);
+      }
+      for (JsonNode pair : merged.get(field)) {
+        firstAt.merge(pair.get(0).asString(), pair.get(1).asLong(), Math::min);
+      }
+      ArrayNode cells = json.createArrayNode();
+      firstAt.forEach((cell, at) -> cells.addArray().add(cell).add(at));
+      merged.set(field, cells);
+    }
+    merged.set("pins", mergeById(json, stored.get("pins"), merged.get("pins"), true));
+    merged.set("sessions", mergeById(json, stored.get("sessions"), merged.get("sessions"), false));
+
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    try (GZIPOutputStream gz = new GZIPOutputStream(out)) {
+      gz.write(json.writeValueAsBytes(merged));
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+    return out.toByteArray();
+  }
+
+  private static ArrayNode mergeById(
+      ObjectMapper json, JsonNode stored, JsonNode incoming, boolean newerUpdatedAtWins) {
+    Map<String, JsonNode> byId = new LinkedHashMap<>();
+    for (JsonNode item : stored) {
+      byId.put(item.get("id").asString(), item);
+    }
+    for (JsonNode item : incoming) {
+      String id = item.get("id").asString();
+      JsonNode old = byId.get(id);
+      if (old == null
+          || (newerUpdatedAtWins
+              && item.path("updatedAt").asLong() >= old.path("updatedAt").asLong())) {
+        byId.put(id, item);
+      }
+    }
+    ArrayNode result = json.createArrayNode();
+    byId.values().forEach(result::add);
+    return result;
+  }
+
+  private static JsonNode read(byte[] gzip, ObjectMapper json) {
+    try (InputStream in = new GZIPInputStream(new ByteArrayInputStream(gzip))) {
+      byte[] raw = in.readNBytes(MAX_JSON_BYTES + 1);
+      if (raw.length > MAX_JSON_BYTES) {
+        throw BackupService.tooLarge();
+      }
+      return json.readTree(raw);
+    } catch (IOException | JacksonException e) {
+      throw invalid("gzip으로 압축한 JSON이 아닙니다.");
+    }
   }
 
   /** {@code [칸 ID 16진수 문자열, first_at]} 쌍의 배열. */
