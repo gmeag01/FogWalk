@@ -100,7 +100,7 @@ class BackupDataRepository {
               'dongGains': s.dongGains,
               'pinCount': s.pinCount,
               'updatedAt': s.updatedAt,
-              'encodedRoute': routeMap[s.id],
+              'route': routeMap[s.id],
             },
           )
           .toList(growable: false),
@@ -259,7 +259,7 @@ class BackupDataRepository {
                 ),
               );
 
-          final String? encodedRoute = item['encodedRoute'] as String?;
+          final String? encodedRoute = item['route'] as String?;
           if (encodedRoute != null && encodedRoute.isNotEmpty) {
             await _db
                 .into(_db.sessionRoutes)
