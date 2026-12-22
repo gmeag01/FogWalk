@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'account/widgets/account_screen.dart';
 import 'app_dependencies.dart';
 import 'conquest/conquest_models.dart';
 import 'conquest/widgets/current_dong_conquest_banner.dart';
@@ -139,6 +140,7 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
   void initState() {
     super.initState();
     _loadModeAndStats();
+    unawaited(widget.dependencies.backupService.retryPending());
   }
 
   @override
@@ -370,6 +372,10 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
       );
       return;
     }
+    // BAK-1. 요약 화면을 기다리게 하지 않는다. 데모 기록은 백업에 들어가지 않으니 올리지 않는다
+    if (_sourceMode == DataSourceMode.real) {
+      unawaited(widget.dependencies.backupService.autoBackup());
+    }
     if (!mounted) return;
     setState(() {
       _isExploring = false;
@@ -519,6 +525,20 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
       ),
     );
     await _refreshConquestHud();
+  }
+
+  Future<void> _openAccount() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AccountScreen(
+          backupService: widget.dependencies.backupService,
+          source: _sourceMode,
+        ),
+      ),
+    );
+    // 복원했으면 칸이 늘어 있다
+    await _refreshConquestHud();
+    _fogMapController.refreshFog(immediate: true);
   }
 
   Future<void> _openPermissionsAndPoc() async {
@@ -909,6 +929,17 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
                           ),
                         ),
                         Expanded(
+                          child: ValueListenableBuilder<bool>(
+                            valueListenable:
+                                widget.dependencies.backupService.needsBackup,
+                            builder: (_, needsBackup, _) => _DockTextTab(
+                              label: '계정·백업',
+                              badgeLabel: needsBackup ? '백업 필요' : null,
+                              onTap: _openAccount,
+                            ),
+                          ),
+                        ),
+                        Expanded(
                           child: _DockTextTab(
                             label: '권한·설정',
                             onTap: _openPermissionsAndPoc,
@@ -928,10 +959,17 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
 }
 
 class _DockTextTab extends StatelessWidget {
-  const _DockTextTab({required this.label, required this.onTap});
+  const _DockTextTab({
+    required this.label,
+    required this.onTap,
+    this.badgeLabel,
+  });
 
   final String label;
   final VoidCallback onTap;
+
+  /// 있으면 점을 찍고, 화면 읽기 도구에는 이 글자로 알린다.
+  final String? badgeLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -940,13 +978,22 @@ class _DockTextTab extends StatelessWidget {
       borderRadius: BorderRadius.circular(AppRadius.sm),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Text(
-          label,
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-            color: AppColors.muted,
-            fontSize: 14,
-            fontWeight: FontWeight.w700,
+        child: Center(
+          child: Semantics(
+            hint: badgeLabel,
+            child: Badge(
+              isLabelVisible: badgeLabel != null,
+              backgroundColor: AppColors.amber,
+              child: Text(
+                label,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: AppColors.muted,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
           ),
         ),
       ),
