@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
@@ -9,12 +10,14 @@ import '../conquest/conquest_models.dart';
 import '../data/database/app_database.dart';
 import '../data/models/data_source_mode.dart';
 import '../theme/app_tokens.dart';
+import '../unlock/geo.dart';
 import 'fog_cell_geometry.dart';
 import 'fog_dev_preview.dart';
 import 'fog_merger.dart';
 import 'fog_models.dart';
 import 'fog_overlay_differ.dart';
 import 'fog_region_builder.dart';
+import 'map_symbols.dart';
 
 /// 네이버 지도 위 역안개·지나친 칸·보류 칸·핀·현위치 오버레이를 플리커링 없이 동기화한다.
 ///
@@ -85,6 +88,16 @@ final class FogOverlayController {
 
   final Map<String, NMarker> _activePinMarkers = <String, NMarker>{};
   NMarker? _userLocationMarker;
+  NOverlayImage? _pinIcon;
+  NOverlayImage? _locationIcon;
+  NOverlayImage? _headingIcon;
+
+  /// 마지막으로 방향을 잰 위치. 여기서 5m 넘게 움직이면 방향을 다시 잰다.
+  ({double lat, double lng})? _headingFrom;
+
+  List<({double lat, double lng})> _route =
+      const <({double lat, double lng})>[];
+  NPathOverlay? _routeOverlay;
   final FogRegionGeometryCache _regionCache = FogRegionGeometryCache();
 
   Set<int> _unlockedHexCache = const <int>{};
@@ -107,8 +120,18 @@ final class FogOverlayController {
       }
     });
 
+    try {
+      _pinIcon = await MapSymbols.pinImage();
+      _headingIcon = await MapSymbols.locationImage(heading: true);
+      _locationIcon = await MapSymbols.locationImage(heading: false);
+    } catch (_) {
+      // 그림을 못 만들면 네이버 기본 마커를 쓴다
+    }
+    if (_disposed) return;
+
     _subscribeDataStreams();
     await _syncUserLocationMarker();
+    await _syncRoute();
     await refreshFog();
   }
 
@@ -140,6 +163,7 @@ final class FogOverlayController {
     required double currentLat,
     required double currentLng,
     required Set<({double lat, double lng})> pendingPoints,
+    required List<({double lat, double lng})> route,
   }) {
     if (_disposed) return;
 
@@ -152,7 +176,12 @@ final class FogOverlayController {
     _currentLat = currentLat;
     _currentLng = currentLng;
     _pendingPoints = pendingPoints;
+    final bool routeChanged = _route.length != route.length;
+    _route = route;
 
+    if (routeChanged) {
+      unawaited(_syncRoute());
+    }
     if (locationChanged) {
       unawaited(_syncUserLocationMarker());
     }
@@ -925,24 +954,69 @@ final class FogOverlayController {
     final NMarker? existing = _userLocationMarker;
     if (existing != null) {
       existing.setPosition(pos);
+      _updateHeading(existing);
       return;
     }
 
     final NMarker marker = NMarker(
       id: 'fog_user_location',
       position: pos,
-      iconTintColor: AppColors.lime,
-      caption: const NOverlayCaption(
-        text: '내 위치',
-        color: AppColors.paper,
-        haloColor: AppColors.ink,
-        textSize: 12,
-      ),
-      isForceShowCaption: true,
+      icon: _locationIcon,
+      size: _locationIcon == null ? NMarker.autoSize : MapSymbols.locationSize,
+      anchor: _locationIcon == null
+          ? NMarker.defaultAnchor
+          : NPoint.relativeCenter,
+      isFlat: true, // 지도를 돌리면 진행 방향도 같이 돈다
       isForceShowIcon: true,
     )..setGlobalZIndex(_config.userLocationGlobalZIndex);
     _userLocationMarker = marker;
+    _headingFrom = (lat: _currentLat, lng: _currentLng);
     await controller.addOverlay(marker);
+  }
+
+  /// 나침반 센서는 쓰지 않고, 실제로 움직인 방향을 보여 준다.
+  void _updateHeading(NMarker marker) {
+    final ({double lat, double lng})? from = _headingFrom;
+    final NOverlayImage? icon = _headingIcon;
+    if (from == null || icon == null) return;
+    if (distanceM(from.lat, from.lng, _currentLat, _currentLng) < 5) return;
+    final double dx =
+        (_currentLng - from.lng) * math.cos(_currentLat * math.pi / 180);
+    marker
+      ..setIcon(icon)
+      ..setAngle(math.atan2(dx, _currentLat - from.lat) * 180 / math.pi % 360);
+    _headingFrom = (lat: _currentLat, lng: _currentLng);
+  }
+
+  /// 이번 탐험에서 걸은 경로를 선으로 그린다. 탐험이 끝나면 지운다.
+  Future<void> _syncRoute() async {
+    final NaverMapController? controller = _mapController;
+    if (_disposed || controller == null) return;
+
+    final NPathOverlay? existing = _routeOverlay;
+    if (_route.length < 2) {
+      _routeOverlay = null;
+      if (existing != null) await controller.deleteOverlay(existing.info);
+      return;
+    }
+    // shortcut: 점이 늘 때마다 경로 전체를 다시 보낸다. 몇 시간 걸어 느려지면 단순화해서 보낸다
+    final List<NLatLng> coords = <NLatLng>[
+      for (final ({double lat, double lng}) p in _route) NLatLng(p.lat, p.lng),
+    ];
+    if (existing != null) {
+      existing.setCoords(coords);
+      return;
+    }
+    final NPathOverlay path = NPathOverlay(
+      id: 'fog_session_route',
+      coords: coords,
+      width: 5,
+      color: AppColors.lime,
+      outlineColor: AppColors.onAccent,
+      outlineWidth: 2,
+    )..setGlobalZIndex(_config.routeGlobalZIndex);
+    _routeOverlay = path;
+    await controller.addOverlay(path);
   }
 
   Future<void> _syncPinMarkers(List<Pin> pins) async {
@@ -971,7 +1045,7 @@ final class FogOverlayController {
             NOverlayCaption(
               text: captionText,
               color: AppColors.paper,
-              haloColor: AppColors.ink,
+              haloColor: AppColors.onAccent,
               textSize: 12,
             ),
           );
@@ -980,11 +1054,15 @@ final class FogOverlayController {
         final NMarker marker = NMarker(
           id: markerId,
           position: NLatLng(pin.lat, pin.lng),
-          iconTintColor: AppColors.amber,
+          icon: _pinIcon,
+          size: _pinIcon == null ? NMarker.autoSize : MapSymbols.pinSize,
+          anchor: _pinIcon == null
+              ? NMarker.defaultAnchor
+              : MapSymbols.pinAnchor,
           caption: NOverlayCaption(
             text: captionText,
             color: AppColors.paper,
-            haloColor: AppColors.ink,
+            haloColor: AppColors.onAccent,
             textSize: 12,
           ),
         )..setGlobalZIndex(_config.pinGlobalZIndex);

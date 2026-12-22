@@ -12,6 +12,8 @@ import 'package:app/theme/app_theme.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../explore_actions.dart';
+
 /// 네트워크와 토큰 저장 없이 화면 흐름만 확인하기 위한 API.
 class _FakeApi extends ApiClient {
   AccountSession? session;
@@ -95,7 +97,7 @@ void main() {
   Future<void> open(WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
-        theme: AppTheme.dark,
+        theme: AppTheme.light,
         home: AccountScreen(
           backupService: service,
           source: DataSourceMode.real,
@@ -202,7 +204,7 @@ void main() {
     expect(tester.widget<FilledButton>(backupNow).onPressed, isNotNull);
   });
 
-  testWidgets('자동 백업을 켜 두면 탐험 OFF 뒤에 올리고, 실패하면 표시를 남긴다', (tester) async {
+  testWidgets('자동 백업을 켜 두면 탐험이 끝난 뒤에 올리고, 실패하면 표시를 남긴다', (tester) async {
     await pump(tester);
     api.session = (accessToken: 'a', refreshToken: 'r', loginId: 'fogwalker');
     await service.setAutoBackup(true);
@@ -210,11 +212,11 @@ void main() {
     await tester.pumpAndSettle();
 
     Future<void> explore() async {
-      await tester.tap(find.text('탐험 ON'));
+      await tester.tap(find.text('탐험 시작'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('탐험 OFF'));
+      await tester.holdToEnd();
       await tester.pumpAndSettle();
-      await tester.pageBack();
+      await tester.tap(find.byTooltip('Back'));
       await tester.pumpAndSettle();
     }
 

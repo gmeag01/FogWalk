@@ -5,25 +5,28 @@ import '../theme/app_tokens.dart';
 import 'fog_models.dart';
 
 /// 안개 렌더러 시각·타이밍 설정 (S1 PoC S25 Edge 실측 기본값).
+///
+/// 색과 불투명도는 라이트 시안 값이다. 흰 안개는 옅으면 걷힌 칸과 구분되지 않아 0.45에서 올렸다.
 final class FogRenderConfig {
   const FogRenderConfig({
-    this.fogBaseColor = AppColors.panel,
-    this.regionalFogBaseColor = const Color(0xFF28465C),
-    this.mainFogOpacity = 0.45,
-    this.passedFogOpacity = 0.25,
-    this.passedOutlineColor = const Color(0xBB68DED4),
+    this.fogBaseColor = AppColors.fog,
+    this.regionalFogBaseColor = AppColors.fog,
+    this.mainFogOpacity = 0.86,
+    this.passedFogOpacity = 0.48,
+    this.passedOutlineColor = const Color(0x991E7FC8),
     this.passedOutlineWidth = 1.2,
-    this.pendingFillColor = const Color(0x28FFCB78),
+    this.pendingFillColor = const Color(0x1F9A5B00),
     this.pendingOutlineColor = AppColors.amber,
     this.pendingOutlineWidth = 2.4,
-    this.regionOutlineColor = const Color(0x886C91A8),
+    this.regionOutlineColor = const Color(0x888C96A0),
     this.regionOutlineWidth = 0.7,
-    this.cellOutlineColor = const Color(0x88C2FF75),
-    this.parentOutlineColor = const Color(0xBB68DED4),
+    this.cellOutlineColor = const Color(0x4D0A7A4A),
+    this.parentOutlineColor = const Color(0x4D0A7A4A),
     this.cellOutlineWidth = 1.0,
     this.fogGlobalZIndex = 5,
     this.cellOutlineGlobalZIndex = 7,
     this.pendingGlobalZIndex = 10,
+    this.routeGlobalZIndex = 20,
     this.pinGlobalZIndex = 50,
     this.userLocationGlobalZIndex = 60,
     this.maxRenderedCellOutlines = 250,
@@ -54,6 +57,7 @@ final class FogRenderConfig {
   final int fogGlobalZIndex;
   final int cellOutlineGlobalZIndex;
   final int pendingGlobalZIndex;
+  final int routeGlobalZIndex;
   final int pinGlobalZIndex;
   final int userLocationGlobalZIndex;
   final int maxRenderedCellOutlines;

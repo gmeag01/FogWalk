@@ -34,14 +34,14 @@ void main() {
 
     expect(await deps.onboardingService.isOnboardingCompleted(), isTrue);
     expect(find.text('탐험을 시작할까요?'), findsOneWidget);
-    expect(find.text('탐험 ON'), findsOneWidget);
+    expect(find.text('탐험 시작'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);
     await deps.dispose();
   });
 
-  testWidgets('#ready에서 [탐험 ON] 탭 시 정밀 위치->걸음->알림 순차 요청 및 삼성 절전 안내 후 #map 전환', (
+  testWidgets('#ready에서 [탐험 시작] 탭 시 정밀 위치->걸음->알림 순차 요청 및 삼성 절전 안내 후 #map 전환', (
     WidgetTester tester,
   ) async {
     tester.view.physicalSize = const Size(412, 915);
@@ -60,8 +60,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
 
-    // 탐험 ON 탭 -> 정밀 위치 -> 신체 활동 -> 알림 -> 삼성 절전 안내 -> #map 전환
-    await tester.tap(find.text('탐험 ON'));
+    // 탐험 시작 탭 -> 정밀 위치 -> 신체 활동 -> 알림 -> 삼성 절전 안내 -> #map 전환
+    await tester.tap(find.text('탐험 시작'));
     await tester.pumpAndSettle();
 
     expect(find.text('정밀 위치 권한 안내'), findsOneWidget);
@@ -85,9 +85,9 @@ void main() {
     await tester.pumpAndSettle();
 
     // 와이어프레임 01(#map) 탐험 중 HUD 확인
-    expect(find.text('도보 기록 중'), findsOneWidget);
-    expect(find.text('탐험 OFF'), findsOneWidget);
-    expect(find.text('＋ 핀'), findsOneWidget);
+    expect(find.text('위치 확인 중'), findsOneWidget);
+    expect(find.text('길게 눌러 끝내기'), findsOneWidget);
+    expect(find.text('핀 남기기'), findsOneWidget);
     expect(bridge.requestLog, const <AppPermissionKind>[
       AppPermissionKind.preciseLocation,
       AppPermissionKind.activityRecognition,

@@ -111,6 +111,18 @@ final class DongConquestProgress {
     return raw.clamp(0.0, 100.0);
   }
 
+  /// 다음 단계(25·50·75·90·100%)와 거기까지 남은 칸 수. 다 열었거나 칸이 없으면 null.
+  ({int percent, int remainingCells})? get nextMilestone {
+    if (totalReachableCells <= 0 || isConquered) return null;
+    final int percent = milestonePercents.firstWhere(
+      (int p) => ratePercent < p,
+    );
+    final int needed = (totalReachableCells * percent / 100).ceil();
+    return (percent: percent, remainingCells: needed - unlockedReachableCells);
+  }
+
+  static const List<int> milestonePercents = <int>[25, 50, 75, 90, 100];
+
   ConquestBadgeTier get badgeTier =>
       ConquestBadgeTier.fromRatePercent(ratePercent);
 

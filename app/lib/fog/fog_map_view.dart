@@ -108,6 +108,7 @@ class FogMapView extends StatefulWidget {
     required this.currentLat,
     required this.currentLng,
     this.pendingPoints = const <({double lat, double lng})>{},
+    this.route = const <({double lat, double lng})>[],
     this.controller,
     this.geometry,
     this.config = const FogRenderConfig(),
@@ -121,6 +122,9 @@ class FogMapView extends StatefulWidget {
   final double currentLat;
   final double currentLng;
   final Set<({double lat, double lng})> pendingPoints;
+
+  /// 이번 탐험에서 걸은 경로.
+  final List<({double lat, double lng})> route;
   final FogMapController? controller;
   final FogCellGeometry? geometry;
   final FogRenderConfig config;
@@ -178,6 +182,7 @@ class _FogMapViewState extends State<FogMapView> {
       currentLat: widget.currentLat,
       currentLng: widget.currentLng,
       pendingPoints: widget.pendingPoints,
+      route: widget.route,
     );
   }
 
@@ -197,10 +202,7 @@ class _FogMapViewState extends State<FogMapView> {
             ? null
             : () =>
                   widget.onMapLongTapped!(widget.currentLat, widget.currentLng),
-        child: const ColoredBox(
-          color: AppColors.fogDark,
-          child: SizedBox.expand(),
-        ),
+        child: const ColoredBox(color: AppColors.fog, child: SizedBox.expand()),
       );
     }
 
@@ -221,6 +223,10 @@ class _FogMapViewState extends State<FogMapView> {
               compassEnable: false,
               locationButtonEnable: false,
               scaleBarEnable: false,
+              // 하단 시트가 네이버 로고와 내 위치를 가리지 않게 한다
+              contentPadding: EdgeInsets.only(
+                bottom: MediaQuery.paddingOf(context).bottom,
+              ),
             ),
             onMapReady: (NaverMapController controller) {
               _overlayController.attach(controller);
