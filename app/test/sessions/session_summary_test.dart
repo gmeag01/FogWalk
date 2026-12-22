@@ -1,6 +1,10 @@
 import 'package:app/sessions/session_recorder.dart';
 import 'package:app/sessions/session_summary.dart';
+import 'package:app/sessions/widgets/session_sketch.dart';
 import 'package:app/unlock/geo.dart';
+import 'package:flutter/painting.dart';
+// ignore: implementation_imports
+import 'package:flutter_naver_map/src/util/math.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -41,6 +45,30 @@ void main() {
     expect(shape.route, isEmpty);
     expect(shape.newCells, <LatLng>[north(100)]);
     expect(trimForSharing(const <LatLng>[], const <LatLng>[]).route, isEmpty);
+  });
+
+  test('경로가 여백 안에 들어오고 축척이 네이버 지도와 같다', () {
+    final List<LatLng> route = <LatLng>[north(0), north(1000)];
+    final RouteViewport v = RouteViewport.fit(
+      route: route,
+      newCells: const <LatLng>[],
+      size: const Size(360, 640),
+      padding: const EdgeInsets.fromLTRB(28, 72, 28, 144),
+    )!;
+
+    final Offset start = v.project(route.first.lat, route.first.lng);
+    final Offset end = v.project(route.last.lat, route.last.lng);
+    expect(start.dx, closeTo(180, 0.01));
+    expect(end.dy, closeTo(72, 0.01)); // 북쪽 끝이 위 여백에 닿는다
+    expect(start.dy, closeTo(640 - 144, 0.01));
+    // 지도 카메라가 볼 좌표는 화면 한가운데에 온다
+    final Offset center = v.project(v.center.lat, v.center.lng);
+    expect(center.dx, closeTo(180, 0.01));
+    expect(center.dy, closeTo(320, 0.01));
+    expect(
+      dist(route.first, route.last) / (start.dy - end.dy),
+      closeTo(MathUtil.calcMeterPerDp(37.5045, v.zoom), 0.01),
+    );
   });
 
   test('지표 표기', () {

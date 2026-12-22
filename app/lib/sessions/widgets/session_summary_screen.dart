@@ -5,7 +5,7 @@ import '../../data/database/app_database.dart';
 import '../../data/repositories/session_repository.dart';
 import '../../theme/app_tokens.dart';
 import '../session_summary.dart';
-import 'session_sketch.dart';
+import 'session_map.dart';
 import 'share_card_screen.dart';
 
 /// 와이어프레임 `06 탐험 요약 (#summary)`. 탐험 OFF 직후와 다이어리의 지난 기록이 함께 쓴다(SES-3·7).
@@ -87,7 +87,7 @@ class _SummaryBody extends StatelessWidget {
                 children: [
                   Container(
                     height: 236,
-                    padding: const EdgeInsets.all(AppSpacing.xl),
+                    clipBehavior: Clip.antiAlias,
                     decoration: BoxDecoration(
                       color: AppColors.panel,
                       borderRadius: BorderRadius.circular(AppRadius.xl),
@@ -99,12 +99,9 @@ class _SummaryBody extends StatelessWidget {
                               style: TextStyle(color: AppColors.muted),
                             ),
                           )
-                        : SessionSketch(
+                        : SessionMap(
                             route: summary.route,
                             newCells: summary.newCells,
-                            routeColor: AppColors.lime,
-                            cellColor: AppColors.raised,
-                            showEnds: true,
                           ),
                   ),
                   const SizedBox(height: AppSpacing.lg),
