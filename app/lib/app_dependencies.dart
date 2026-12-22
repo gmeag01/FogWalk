@@ -1,6 +1,7 @@
 import 'conquest/cell_hierarchy_resolver.dart';
 import 'conquest/conquest_asset_db.dart';
 import 'conquest/conquest_service.dart';
+import 'conquest/h3_cell_index.dart';
 import 'data/database/app_database.dart';
 import 'data/repositories/backup_data_repository.dart';
 import 'data/repositories/cell_repository.dart';
@@ -76,7 +77,12 @@ final class AppDependencies {
 
   /// 프로덕션 로컬 SQLite DB와 `conquest.db` 에셋(없으면 샘플 인메모리 DB)으로 초기화한다.
   static Future<AppDependencies> initializeLocal() async {
-    const CellHierarchyResolver resolver = GridCellHierarchyResolver();
+    CellHierarchyResolver resolver;
+    try {
+      resolver = await H3CellIndex.create();
+    } catch (_) {
+      resolver = const GridCellHierarchyResolver();
+    }
     final AppDatabase db = AppDatabase.openLocal();
     final ConquestAssetDb conquestDb =
         await ConquestAssetDb.openAssetOrFallbackSample(cellResolver: resolver);
