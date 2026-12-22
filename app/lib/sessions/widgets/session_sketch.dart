@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../fog/fog_cell_geometry.dart';
 import '../../fog/fog_models.dart';
+import '../../fog/map_symbols.dart';
+import '../../theme/app_tokens.dart';
 import '../session_recorder.dart';
 
 /// 경로와 새 칸이 [padding] 안쪽에 다 들어오게 맞춘 화면 위치.
@@ -78,7 +80,7 @@ final class RouteViewport {
 
 /// 새로 연 칸들의 육각형. 지도 안개와 같은 칸 모양을 쓴다.
 List<List<FogGeoPoint>> cellRings(List<LatLng> newCells) {
-  const FogCellGeometry geometry = HexFogCellGeometry();
+  final FogCellGeometry geometry = appCellGeometry;
   return <List<FogGeoPoint>>[
     for (final int cellId in <int>{
       for (final LatLng c in newCells)
@@ -93,6 +95,9 @@ abstract final class RouteMapColors {
   static const Color route = Color(0xFF0A7A4A);
   static const Color outline = Color(0xFFFFFFFF);
   static const Color cell = Color(0x4D0A7A4A);
+
+  /// 시작점(흰 원)의 테두리.
+  static const Color start = AppColors.paper;
 }
 
 /// 경로 선과 새로 연 칸 모양만 그린다(SES-3·4). 지도는 부르는 쪽에서 뒤에 깐다.
@@ -106,6 +111,8 @@ class SessionSketch extends StatelessWidget {
     this.routeOutline,
     this.padding = EdgeInsets.zero,
     this.showEnds = false,
+    this.strokeWidth = 5,
+    this.pins = const <LatLng>[],
   });
 
   final List<LatLng> route;
@@ -122,6 +129,10 @@ class SessionSketch extends StatelessWidget {
   /// 시작점(빈 원)과 끝점(채운 원)을 표시한다. 공유 카드에서는 끈다.
   final bool showEnds;
 
+  /// 경로 선 굵기. 테두리는 양쪽에 2씩 더 두른다.
+  final double strokeWidth;
+  final List<LatLng> pins;
+
   @override
   Widget build(BuildContext context) => CustomPaint(
     size: Size.infinite,
@@ -133,6 +144,8 @@ class SessionSketch extends StatelessWidget {
       routeOutline,
       padding,
       showEnds,
+      strokeWidth,
+      pins,
     ),
   );
 }
@@ -146,6 +159,8 @@ class _SketchPainter extends CustomPainter {
     this.routeOutline,
     this.padding,
     this.showEnds,
+    this.strokeWidth,
+    this.pins,
   );
 
   final List<LatLng> route;
@@ -155,6 +170,8 @@ class _SketchPainter extends CustomPainter {
   final Color? routeOutline;
   final EdgeInsets padding;
   final bool showEnds;
+  final double strokeWidth;
+  final List<LatLng> pins;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -199,23 +216,27 @@ class _SketchPainter extends CustomPainter {
         path,
         stroke
           ..color = outline
-          ..strokeWidth = 9,
+          ..strokeWidth = strokeWidth + 4,
       );
     }
     canvas.drawPath(
       path,
       stroke
         ..color = routeColor
-        ..strokeWidth = 5,
+        ..strokeWidth = strokeWidth,
     );
-    if (!showEnds) return;
-    if (outline != null) {
-      canvas.drawCircle(line.first, 9, Paint()..color = outline);
-      canvas.drawCircle(line.last, 9, Paint()..color = outline);
+    if (showEnds) {
+      void dot(Offset at, Color ring, Color fill) {
+        canvas.drawCircle(at, 8, Paint()..color = ring);
+        canvas.drawCircle(at, 5, Paint()..color = fill);
+      }
+
+      dot(line.first, RouteMapColors.start, RouteMapColors.outline);
+      dot(line.last, RouteMapColors.outline, routeColor);
     }
-    canvas.drawCircle(line.first, 7, Paint()..color = routeColor);
-    canvas.drawCircle(line.first, 4, Paint()..color = const Color(0xFFFFFFFF));
-    canvas.drawCircle(line.last, 7, Paint()..color = routeColor);
+    for (final LatLng p in pins) {
+      MapSymbols.paintPin(canvas, project(p.lat, p.lng));
+    }
   }
 
   @override
@@ -225,5 +246,6 @@ class _SketchPainter extends CustomPainter {
       routeColor != old.routeColor ||
       cellColor != old.cellColor ||
       routeOutline != old.routeOutline ||
-      padding != old.padding;
+      padding != old.padding ||
+      pins != old.pins;
 }
