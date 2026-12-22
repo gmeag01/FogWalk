@@ -4,6 +4,7 @@ import '../../conquest/conquest_asset_db.dart';
 import '../../data/database/app_database.dart';
 import '../../data/repositories/session_repository.dart';
 import '../../theme/app_tokens.dart';
+import '../../theme/fold_constrained_layout.dart';
 import '../session_summary.dart';
 import 'session_map.dart';
 import 'share_card_screen.dart';
@@ -41,21 +42,23 @@ class _SessionSummaryScreenState extends State<SessionSummaryScreen> {
     return Scaffold(
       backgroundColor: AppColors.ink,
       appBar: AppBar(title: const Text('탐험 요약'), centerTitle: true),
-      body: FutureBuilder<SessionSummary?>(
-        future: _summary,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final SessionSummary? summary = snapshot.data;
-          if (summary == null) {
-            return const Center(child: Text('탐험 기록을 불러오지 못했습니다.'));
-          }
-          return _SummaryBody(
-            summary: summary,
-            onOpenDiary: widget.onOpenDiary,
-          );
-        },
+      body: FoldConstrainedLayout(
+        child: FutureBuilder<SessionSummary?>(
+          future: _summary,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            final SessionSummary? summary = snapshot.data;
+            if (summary == null) {
+              return const Center(child: Text('탐험 기록을 불러오지 못했습니다.'));
+            }
+            return _SummaryBody(
+              summary: summary,
+              onOpenDiary: widget.onOpenDiary,
+            );
+          },
+        ),
       ),
     );
   }

@@ -66,4 +66,78 @@ void main() {
     final Size renderedSize = tester.getSize(find.byKey(childKey));
     expect(renderedSize.width, AppLayout.maxPhoneContentWidth);
   });
+
+  testWidgets('FoldConstrainedLayout.overlay는 배경·테두리를 그리지 않고 480dp로 폭만 제한한다', (
+    WidgetTester tester,
+  ) async {
+    final Key childKey = GlobalKey();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(size: Size(840, 900)),
+          child: SizedBox(
+            width: 840,
+            height: 900,
+            child: FoldConstrainedLayout.overlay(
+              child: SizedBox.expand(key: childKey),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final Size renderedSize = tester.getSize(find.byKey(childKey));
+    expect(renderedSize.width, AppLayout.maxPhoneContentWidth);
+    expect(
+      find.descendant(
+        of: find.byType(FoldConstrainedLayout),
+        matching: find.byType(ColoredBox),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(FoldConstrainedLayout),
+        matching: find.byType(DecoratedBox),
+      ),
+      findsNothing,
+    );
+  });
+
+  testWidgets('FoldConstrainedLayout.overlay는 배경·테두리를 그리지 않고 480dp로 폭만 제한한다', (
+    WidgetTester tester,
+  ) async {
+    final Key childKey = GlobalKey();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(size: Size(840, 900)),
+          child: SizedBox(
+            width: 840,
+            height: 900,
+            child: FoldConstrainedLayout.overlay(
+              child: SizedBox.expand(key: childKey),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final Size renderedSize = tester.getSize(find.byKey(childKey));
+    expect(renderedSize.width, AppLayout.maxPhoneContentWidth);
+    expect(
+      find.descendant(
+        of: find.byType(FoldConstrainedLayout),
+        matching: find.byType(ColoredBox),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(FoldConstrainedLayout),
+        matching: find.byType(DecoratedBox),
+      ),
+      findsNothing,
+    );
+  });
 }

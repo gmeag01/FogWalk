@@ -145,6 +145,7 @@ abstract final class AppTheme {
       bottomSheetTheme: const BottomSheetThemeData(
         backgroundColor: AppColors.panel,
         surfaceTintColor: Colors.transparent,
+        constraints: BoxConstraints(maxWidth: AppLayout.maxPhoneContentWidth),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(
             top: Radius.circular(AppRadius.xl),
