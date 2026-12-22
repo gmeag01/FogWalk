@@ -394,15 +394,15 @@ class FogDebugHudBar extends StatelessWidget {
                         ),
                       ),
                       _PreviewChip(
-                        label: '시군구(Z11.2)',
+                        label: '시군구(Z10.2)',
                         selected: false,
                         accentColor: AppColors.amber,
                         onTap: () => unawaited(
                           controller.jumpToPreviewPreset(
                             mode: FogDevPreviewMode.showcase,
-                            lat: 37.54,
-                            lng: 127.05,
-                            zoom: 11.2,
+                            lat: 37.45,
+                            lng: 127.08,
+                            zoom: 10.2,
                           ),
                         ),
                       ),

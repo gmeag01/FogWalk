@@ -58,11 +58,11 @@ final class HexFogCellGeometry implements FogCellGeometry {
   static const double _unitY = hexEdgeMeters / 2.0;
 
   static const List<FogGeoPoint> _koreaOuterRect = <FogGeoPoint>[
-    FogGeoPoint(32.5, 124.0),
-    FogGeoPoint(39.0, 124.0),
-    FogGeoPoint(39.0, 132.5),
-    FogGeoPoint(32.5, 132.5),
-    FogGeoPoint(32.5, 124.0),
+    FogGeoPoint(28.0, 118.0),
+    FogGeoPoint(44.0, 118.0),
+    FogGeoPoint(44.0, 138.0),
+    FogGeoPoint(28.0, 138.0),
+    FogGeoPoint(28.0, 118.0),
   ];
 
   @override

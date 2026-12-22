@@ -5,7 +5,7 @@ void main() {
   const HexFogCellGeometry geometry = HexFogCellGeometry();
 
   group('FogZoomLevel.fromZoom', () {
-    test('설계 5-5 확대 단계 경계값(1.5 간격)에 따라 표시 단위가 전환된다', () {
+    test('설계 5-5 확대 단계 경계값(Z15/13.5/12/9.5)에 따라 표시 단위가 전환된다', () {
       expect(FogZoomLevel.fromZoom(15.0), FogZoomLevel.res10);
       expect(FogZoomLevel.fromZoom(17.5), FogZoomLevel.res10);
       expect(FogZoomLevel.fromZoom(14.9), FogZoomLevel.res9);
@@ -13,8 +13,8 @@ void main() {
       expect(FogZoomLevel.fromZoom(13.4), FogZoomLevel.res8);
       expect(FogZoomLevel.fromZoom(12.0), FogZoomLevel.res8);
       expect(FogZoomLevel.fromZoom(11.9), FogZoomLevel.sigungu);
-      expect(FogZoomLevel.fromZoom(10.5), FogZoomLevel.sigungu);
-      expect(FogZoomLevel.fromZoom(10.4), FogZoomLevel.sido);
+      expect(FogZoomLevel.fromZoom(9.5), FogZoomLevel.sigungu);
+      expect(FogZoomLevel.fromZoom(9.4), FogZoomLevel.sido);
       expect(FogZoomLevel.fromZoom(6.0), FogZoomLevel.sido);
     });
 
@@ -26,9 +26,9 @@ void main() {
       expect(FogZoomLevel.res8.label, 'res8 (456m)');
       expect(FogZoomLevel.res8.zoomRangeLabel, 'Z12~13.4');
       expect(FogZoomLevel.sigungu.label, '시·군·구');
-      expect(FogZoomLevel.sigungu.zoomRangeLabel, 'Z10.5~11.9');
+      expect(FogZoomLevel.sigungu.zoomRangeLabel, 'Z9.5~11.9');
       expect(FogZoomLevel.sido.label, '시·도');
-      expect(FogZoomLevel.sido.zoomRangeLabel, 'Z<10.5');
+      expect(FogZoomLevel.sido.zoomRangeLabel, 'Z<9.5');
     });
   });
 
