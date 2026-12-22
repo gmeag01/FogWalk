@@ -1,5 +1,6 @@
 import 'package:flutter/painting.dart';
 
+import '../conquest/conquest_models.dart';
 import '../theme/app_tokens.dart';
 import 'fog_models.dart';
 
@@ -7,6 +8,7 @@ import 'fog_models.dart';
 final class FogRenderConfig {
   const FogRenderConfig({
     this.fogBaseColor = AppColors.panel,
+    this.regionalFogBaseColor = const Color(0xFF28465C),
     this.mainFogOpacity = 0.45,
     this.passedFogOpacity = 0.25,
     this.passedOutlineColor = const Color(0x9968DED4),
@@ -14,8 +16,8 @@ final class FogRenderConfig {
     this.pendingFillColor = const Color(0x28FFCB78),
     this.pendingOutlineColor = AppColors.amber,
     this.pendingOutlineWidth = 2.4,
-    this.regionOutlineColor = const Color(0x8838586A),
-    this.regionOutlineWidth = 0.8,
+    this.regionOutlineColor = const Color(0x886C91A8),
+    this.regionOutlineWidth = 0.7,
     this.cellOutlineColor = const Color(0x88C2FF75),
     this.parentOutlineColor = const Color(0x9968DED4),
     this.cellOutlineWidth = 1.0,
@@ -25,12 +27,17 @@ final class FogRenderConfig {
     this.pinGlobalZIndex = 50,
     this.userLocationGlobalZIndex = 60,
     this.maxRenderedCellOutlines = 250,
+    this.sigunguMaxFogOpacity = 0.72,
+    this.sigunguMinFogOpacity = 0.10,
+    this.sidoMaxFogOpacity = 0.84,
+    this.sidoMinFogOpacity = 0.12,
     this.viewportExpandScale = 1.5,
     this.cameraIdleDebounceMs = 300,
     this.unlockBatchDebounceMs = 120,
   });
 
   final Color fogBaseColor;
+  final Color regionalFogBaseColor;
   final double mainFogOpacity;
   final double passedFogOpacity;
   final Color passedOutlineColor;
@@ -50,6 +57,10 @@ final class FogRenderConfig {
   final int pinGlobalZIndex;
   final int userLocationGlobalZIndex;
   final int maxRenderedCellOutlines;
+  final double sigunguMaxFogOpacity;
+  final double sigunguMinFogOpacity;
+  final double sidoMaxFogOpacity;
+  final double sidoMinFogOpacity;
 
   final double viewportExpandScale;
   final int cameraIdleDebounceMs;
@@ -57,6 +68,23 @@ final class FogRenderConfig {
 
   Color get mainFogColor => fogBaseColor.withValues(alpha: mainFogOpacity);
   Color get passedFogColor => fogBaseColor.withValues(alpha: passedFogOpacity);
+
+  /// 설계 5-5의 7단계 불투명도(0.93 -> 0.15)를 광역 단계별 목표 가독성 범위로 매핑한다.
+  double effectiveRegionalOpacity(double specOpacity, RegionLevel level) {
+    final double minTarget = level == RegionLevel.sigungu
+        ? sigunguMinFogOpacity
+        : sidoMinFogOpacity;
+    final double maxTarget = level == RegionLevel.sigungu
+        ? sigunguMaxFogOpacity
+        : sidoMaxFogOpacity;
+    const double srcMin = AppFogTokens.opacityFrom90Percent;
+    const double srcMax = AppFogTokens.opacityZero;
+    final double t = ((specOpacity - srcMin) / (srcMax - srcMin)).clamp(
+      0.0,
+      1.0,
+    );
+    return minTarget + t * (maxTarget - minTarget);
+  }
 
   /// 부모 칸 내부 `res 10` 해금 비율(0.0~1.0)을 4단계 농도 버킷(0~3, 3=완전 해금)으로 나눈다.
   static int densityBucketForRatio(double ratio) {

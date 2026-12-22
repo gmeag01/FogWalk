@@ -2,6 +2,7 @@
 
 import 'dart:math' as math;
 
+import '../conquest/conquest_models.dart';
 import '../theme/app_tokens.dart';
 import 'fog_cell_geometry.dart';
 import 'fog_models.dart';
@@ -86,7 +87,7 @@ abstract final class FogDevPreview {
     };
   }
 
-  /// `Z 10.5 ~ 11.9` 시·군·구 7단계 정복률 밝기 체험용 겹침 없는 서울 8개 구 타일 + 외곽 배경.
+  /// `Z 9.5 ~ 11.9` 시·군·구 7단계 정복률 밝기 체험용 겹침 없는 서울 8개 구 타일 + 외곽 배경.
   static List<FogPolygonSpec> buildSigunguPreviewSpecs({
     required FogCellGeometry geometry,
     required FogRenderConfig config,
@@ -180,7 +181,7 @@ abstract final class FogDevPreview {
     );
   }
 
-  /// `Z < 10.5` 시·도 7단계 정복률 밝기 체험용 겹침 없는 전국 9개 권역 타일 + 외곽 배경.
+  /// `Z < 9.5` 시·도 7단계 정복률 밝기 체험용 겹침 없는 전국 9개 권역 타일 + 외곽 배경.
   static List<FogPolygonSpec> buildSidoPreviewSpecs({
     required FogCellGeometry geometry,
     required FogRenderConfig config,
@@ -280,6 +281,47 @@ abstract final class FogDevPreview {
       geometry: geometry,
       config: config,
     );
+  }
+
+  /// 실제 `conquest.db` 행정 경계에 7단계 밝기를 입혀 보기 위한 프리뷰 불투명도 맵.
+  static Map<String, double> showcaseRegionalOpacities(RegionLevel level) {
+    final Map<String, double> rates = level == RegionLevel.sigungu
+        ? const <String, double>{
+            '11200': 95.0, // 성동구
+            '11140': 72.0, // 중구
+            '11680': 58.0, // 강남구
+            '11215': 35.0, // 광진구
+            '11110': 25.0, // 종로구
+            '11650': 12.0, // 서초구
+            '11440': 9.0, // 마포구
+            '11560': 3.0, // 영등포구
+            '11710': 2.5, // 송파구
+            '11170': 0.4, // 용산구
+            '41135': 42.0, // 성남시분당구
+            '41450': 18.0, // 하남시
+            '41310': 28.0, // 구리시
+            '41360': 4.0, // 남양주시
+            '41465': 14.0, // 용인시수지구
+            '41117': 62.0, // 수원시영통구
+            '41281': 1.8, // 고양시덕양구
+            '41480': 0.5, // 파주시
+            '41830': 0.2, // 양평군
+          }
+        : const <String, double>{
+            '11': 95.0, // 서울특별시
+            '41': 55.0, // 경기도
+            '28': 25.0, // 인천광역시
+            '50': 22.0, // 제주특별자치도
+            '26': 8.0, // 부산광역시
+            '48': 6.0, // 경상남도
+            '51': 2.0, // 강원특별자치도
+            '12': 1.5, // 전남광주통합특별시
+            '44': 0.5, // 충청남도
+          };
+    return Map<String, double>.unmodifiable(<String, double>{
+      for (final MapEntry<String, double> entry in rates.entries)
+        entry.key: AppFogTokens.opacityForRatePercent(entry.value),
+    });
   }
 
   static List<FogPolygonSpec> _buildTiledRegionalSpecs({

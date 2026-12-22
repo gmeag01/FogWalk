@@ -62,13 +62,13 @@ final class FogBounds {
   double get maxLat => north;
 }
 
-/// 설계 5-5: 지도 확대 단계에 따른 안개 표시 해상도/단위 (1.5단계 간격: Z15 / 13.5 / 12 / 10.5).
+/// 설계 5-5: 지도 확대 단계에 따른 안개 표시 해상도/단위 (Z15 / 13.5 / 12 / 9.5).
 enum FogZoomLevel {
   res10(hexResolution: 10, label: 'res10 (76m)', zoomRangeLabel: 'Z15+'),
   res9(hexResolution: 9, label: 'res9 (152m)', zoomRangeLabel: 'Z13.5~14.9'),
   res8(hexResolution: 8, label: 'res8 (456m)', zoomRangeLabel: 'Z12~13.4'),
-  sigungu(hexResolution: null, label: '시·군·구', zoomRangeLabel: 'Z10.5~11.9'),
-  sido(hexResolution: null, label: '시·도', zoomRangeLabel: 'Z<10.5');
+  sigungu(hexResolution: null, label: '시·군·구', zoomRangeLabel: 'Z9.5~11.9'),
+  sido(hexResolution: null, label: '시·도', zoomRangeLabel: 'Z<9.5');
 
   const FogZoomLevel({
     required this.hexResolution,
@@ -89,7 +89,7 @@ enum FogZoomLevel {
     if (zoom >= 15.0) return FogZoomLevel.res10;
     if (zoom >= 13.5) return FogZoomLevel.res9;
     if (zoom >= 12.0) return FogZoomLevel.res8;
-    if (zoom >= 10.5) return FogZoomLevel.sigungu;
+    if (zoom >= 9.5) return FogZoomLevel.sigungu;
     return FogZoomLevel.sido;
   }
 }

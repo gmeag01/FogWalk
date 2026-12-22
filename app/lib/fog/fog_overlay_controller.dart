@@ -85,6 +85,7 @@ final class FogOverlayController {
 
   final Map<String, NMarker> _activePinMarkers = <String, NMarker>{};
   NMarker? _userLocationMarker;
+  final FogRegionGeometryCache _regionCache = FogRegionGeometryCache();
 
   Set<FogHexCoord> _unlockedHexCache = const <FogHexCoord>{};
   int? _unlockedCacheRes;
@@ -306,7 +307,10 @@ final class FogOverlayController {
             resolution: hexRes,
             viewportBounds: viewportBounds,
           ),
-          (true, null) => _buildShowcaseRegionalFogSpecs(level: zoomLevel),
+          (true, null) => _buildShowcaseRegionalFogSpecs(
+            level: zoomLevel,
+            viewportBounds: viewportBounds,
+          ),
           (false, final int hexRes) => await _buildHexFogSpecs(
             resolution: hexRes,
             viewportBounds: viewportBounds,
@@ -443,27 +447,50 @@ final class FogOverlayController {
     int fullClearedCount,
     int partialClearedCount,
   })
-  _buildShowcaseRegionalFogSpecs({required FogZoomLevel level}) {
+  _buildShowcaseRegionalFogSpecs({
+    required FogZoomLevel level,
+    required FogBounds viewportBounds,
+  }) {
     _unlockedHexCache = const <FogHexCoord>{};
     _unlockedCacheRes = null;
 
     final Stopwatch sw = Stopwatch()..start();
-    final List<FogPolygonSpec> specs = level == FogZoomLevel.sigungu
-        ? FogDevPreview.buildSigunguPreviewSpecs(
-            geometry: _geometry,
-            config: _config,
-          )
-        : FogDevPreview.buildSidoPreviewSpecs(
-            geometry: _geometry,
-            config: _config,
-          );
+    final List<FogPolygonSpec> specs;
+    if (!_isSampleConquestDb) {
+      final RegionLevel regionLevel = level == FogZoomLevel.sigungu
+          ? RegionLevel.sigungu
+          : RegionLevel.sido;
+      specs = FogRegionBuilder.build(
+        assetDb: _dependencies.conquestAssetDb,
+        level: regionLevel,
+        viewportBounds: viewportBounds,
+        config: _config,
+        cache: _regionCache,
+        opacityOverrides: FogDevPreview.showcaseRegionalOpacities(regionLevel),
+        backgroundOuterRectCw: _geometry.koreaOuterRectCw(),
+      );
+    } else {
+      specs = level == FogZoomLevel.sigungu
+          ? FogDevPreview.buildSigunguPreviewSpecs(
+              geometry: _geometry,
+              config: _config,
+            )
+          : FogDevPreview.buildSidoPreviewSpecs(
+              geometry: _geometry,
+              config: _config,
+            );
+    }
     sw.stop();
+
+    final int holeCount = specs.isNotEmpty && specs.first.id == 'fog_main'
+        ? specs.first.holes.length
+        : 0;
 
     return (
       specs: specs,
       mergeMs: sw.elapsedMicroseconds / 1000.0,
-      cellCount: specs.length - 1,
-      holeCount: 1,
+      cellCount: _isSampleConquestDb ? specs.length - 1 : specs.length,
+      holeCount: holeCount,
       sourceRes10Count: 0,
       fullClearedCount: 0,
       partialClearedCount: 0,
@@ -768,14 +795,20 @@ final class FogOverlayController {
       level: level,
       viewportBounds: viewportBounds,
       config: _config,
+      cache: _regionCache,
+      backgroundOuterRectCw: _geometry.koreaOuterRectCw(),
     );
     sw.stop();
+
+    final int holeCount = specs.isNotEmpty && specs.first.id == 'fog_main'
+        ? specs.first.holes.length
+        : 0;
 
     return (
       specs: specs,
       mergeMs: sw.elapsedMicroseconds / 1000.0,
       cellCount: specs.length,
-      holeCount: 0,
+      holeCount: holeCount,
       sourceRes10Count: 0,
       fullClearedCount: 0,
       partialClearedCount: 0,
@@ -972,6 +1005,7 @@ final class FogOverlayController {
     _unlockedCountSub?.cancel();
     _passedCountSub?.cancel();
     _pinsSub?.cancel();
+    _regionCache.clear();
     if (_ownsZoomNotifier) {
       zoomNotifier.dispose();
     }
