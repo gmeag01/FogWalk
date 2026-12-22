@@ -265,18 +265,9 @@ class _PinEditorSheetState extends State<PinEditorSheet> {
                             File(_selectedPhotoPath!),
                             fit: BoxFit.cover,
                           )
-                        : Container(
-                            decoration: const BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                                colors: <Color>[
-                                  Color(0xFF254952),
-                                  Color(0xFF152E40),
-                                ],
-                              ),
-                            ),
-                            child: const Column(
+                        : const ColoredBox(
+                            color: AppColors.raised,
+                            child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
                                 Icon(
@@ -300,7 +291,7 @@ class _PinEditorSheetState extends State<PinEditorSheet> {
                     right: 12,
                     bottom: 12,
                     child: Material(
-                      color: AppColors.ink,
+                      color: AppColors.panel,
                       borderRadius: BorderRadius.circular(15),
                       child: InkWell(
                         onTap: _saving ? null : _showPhotoSourcePicker,

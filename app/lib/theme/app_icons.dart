@@ -6,16 +6,16 @@ import 'app_tokens.dart';
 abstract final class AppIcons {
   static const IconData explore = Icons.explore_rounded;
   static const IconData fog = Icons.cloud_rounded;
-  static const IconData pin = Icons.push_pin_rounded;
+  static const IconData pin = Icons.location_on_outlined;
   static const IconData pinAdd = Icons.add_location_alt_rounded;
-  static const IconData diary = Icons.menu_book_rounded;
+  static const IconData diary = Icons.menu_book_outlined;
   static const IconData conquest = Icons.emoji_events_rounded;
   static const IconData badge = Icons.workspace_premium_rounded;
   static const IconData walk = Icons.directions_walk_rounded;
   static const IconData vehicle = Icons.directions_bus_rounded;
   static const IconData still = Icons.pause_circle_outline_rounded;
   static const IconData unknown = Icons.help_outline_rounded;
-  static const IconData gps = Icons.my_location_rounded;
+  static const IconData gps = Icons.my_location_outlined;
   static const IconData camera = Icons.camera_alt_rounded;
   static const IconData gallery = Icons.photo_library_rounded;
   static const IconData route = Icons.directions_rounded;
@@ -69,21 +69,21 @@ class ConquestBadgeChip extends StatelessWidget {
 
   ({String label, Color color, IconData icon}) _resolveSpec() {
     if (ratePercent >= 100.0) {
-      return (label: '정복', color: AppColors.tier100, icon: AppIcons.conquest);
+      return (label: '정복', color: AppColors.lime, icon: AppIcons.conquest);
     }
     if (ratePercent >= 90.0) {
-      return (label: '90%+', color: AppColors.tier90, icon: AppIcons.badge);
+      return (label: '90%+', color: AppColors.lime, icon: AppIcons.badge);
     }
     if (ratePercent >= 75.0) {
-      return (label: '75%+', color: AppColors.tier75, icon: AppIcons.badge);
+      return (label: '75%+', color: AppColors.lime, icon: AppIcons.badge);
     }
     if (ratePercent >= 50.0) {
-      return (label: '50%+', color: AppColors.tier50, icon: AppIcons.badge);
+      return (label: '50%+', color: AppColors.lime, icon: AppIcons.badge);
     }
     if (ratePercent >= 25.0) {
-      return (label: '25%+', color: AppColors.tier25, icon: AppIcons.badge);
+      return (label: '25%+', color: AppColors.lime, icon: AppIcons.badge);
     }
-    return (label: '탐험 시작', color: AppColors.tierNone, icon: AppIcons.explore);
+    return (label: '탐험 시작', color: AppColors.muted, icon: AppIcons.explore);
   }
 }
 

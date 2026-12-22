@@ -21,6 +21,10 @@ class FogWalkHeroMascot extends StatelessWidget {
 }
 
 class _FogWalkHexFoxPainter extends CustomPainter {
+  // 여우 색은 테마를 따르지 않는다
+  static const Color _line = Color(0xFF0C1C29);
+  static const Color _white = Color(0xFFF6FAF8);
+
   @override
   void paint(Canvas canvas, Size size) {
     final double cx = size.width / 2;
@@ -32,12 +36,12 @@ class _FogWalkHexFoxPainter extends CustomPainter {
     final List<({Offset center, Color fill, Color stroke})> hexes = [
       (
         center: Offset(cx - dx, cy),
-        fill: const Color(0xFF254952),
+        fill: AppColors.raised,
         stroke: AppColors.edge,
       ),
       (
         center: Offset(cx + dx, cy),
-        fill: const Color(0xFF254952),
+        fill: AppColors.raised,
         stroke: AppColors.edge,
       ),
       (
@@ -101,10 +105,10 @@ class _FogWalkHexFoxPainter extends CustomPainter {
       ..lineTo(-20, -5)
       ..lineTo(-26, 0)
       ..close();
-    canvas.drawPath(tailTip, Paint()..color = AppColors.paper);
+    canvas.drawPath(tailTip, Paint()..color = _white);
 
     // 다리
-    final Paint darkPaint = Paint()..color = AppColors.ink;
+    final Paint darkPaint = Paint()..color = _line;
     canvas.drawRRect(
       RRect.fromRectAndRadius(
         const Rect.fromLTWH(-11, 4, 9, 14),
@@ -129,7 +133,7 @@ class _FogWalkHexFoxPainter extends CustomPainter {
       Paint()..color = const Color(0xFFEE7037),
     );
 
-    // 라임 스카프
+    // 스카프
     final Path scarf = Path()
       ..moveTo(-14, -6)
       ..lineTo(13, -6)
@@ -157,7 +161,7 @@ class _FogWalkHexFoxPainter extends CustomPainter {
     canvas.drawPath(
       head,
       Paint()
-        ..color = AppColors.ink
+        ..color = _line
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2
         ..strokeJoin = StrokeJoin.round,

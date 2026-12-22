@@ -2,29 +2,57 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_tokens.dart';
 
-/// FogWalk / UI 01 공통 Flutter ThemeData.
+/// 다이어리와 지역 정복률의 앱 바. 뒤로 버튼 아래에 왼쪽 정렬 큰 제목을 둔다.
+AppBar largeTitleAppBar(String title) => AppBar(
+  toolbarHeight: 48,
+  bottom: PreferredSize(
+    preferredSize: const Size.fromHeight(48),
+    child: Align(
+      alignment: Alignment.centerLeft,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(22, 0, 22, 4),
+        child: Text(
+          title,
+          style: const TextStyle(
+            color: AppColors.paper,
+            fontSize: 30,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.4,
+          ),
+        ),
+      ),
+    ),
+  ),
+);
+
+/// FogWalk / UI 01 공통 Flutter ThemeData. 다크 색은 아직 정하지 않아 라이트만 있다.
 abstract final class AppTheme {
-  static ThemeData get dark {
-    const ColorScheme colorScheme = ColorScheme.dark(
+  static ThemeData get light {
+    const ColorScheme colorScheme = ColorScheme.light(
       primary: AppColors.lime,
-      onPrimary: AppColors.ink,
+      onPrimary: AppColors.onAccent,
       secondary: AppColors.aqua,
-      onSecondary: AppColors.ink,
+      onSecondary: AppColors.onAccent,
       tertiary: AppColors.amber,
-      onTertiary: AppColors.ink,
+      onTertiary: AppColors.onAccent,
       surface: AppColors.panel,
       onSurface: AppColors.paper,
       error: AppColors.red,
-      onError: AppColors.ink,
+      onError: AppColors.onAccent,
       outline: AppColors.edge,
       surfaceContainerHighest: AppColors.raised,
+      scrim: AppColors.scrim,
     );
 
     return ThemeData(
       useMaterial3: true,
-      brightness: Brightness.dark,
+      brightness: Brightness.light,
       colorScheme: colorScheme,
       scaffoldBackgroundColor: AppColors.ink,
+      actionIconTheme: ActionIconThemeData(
+        backButtonIconBuilder: (_) =>
+            const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
+      ),
       appBarTheme: const AppBarTheme(
         backgroundColor: AppColors.ink,
         foregroundColor: AppColors.paper,
@@ -44,7 +72,6 @@ abstract final class AppTheme {
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.card),
-          side: const BorderSide(color: AppColors.edge, width: 1),
         ),
       ),
       dividerTheme: const DividerThemeData(
@@ -55,7 +82,9 @@ abstract final class AppTheme {
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: AppColors.lime,
-          foregroundColor: AppColors.ink,
+          foregroundColor: AppColors.onAccent,
+          disabledBackgroundColor: AppColors.raised,
+          disabledForegroundColor: AppColors.disabled,
           minimumSize: const Size(
             AppLayout.minTouchTarget,
             AppLayout.buttonHeight,
@@ -78,7 +107,8 @@ abstract final class AppTheme {
         style: OutlinedButton.styleFrom(
           backgroundColor: AppColors.raised,
           foregroundColor: AppColors.paper,
-          side: const BorderSide(color: AppColors.edge, width: 1),
+          disabledForegroundColor: AppColors.disabled,
+          side: BorderSide.none,
           minimumSize: const Size(
             AppLayout.minTouchTarget,
             AppLayout.buttonHeight,
@@ -110,11 +140,11 @@ abstract final class AppTheme {
         labelStyle: const TextStyle(color: AppColors.muted, fontSize: 14),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadius.md),
-          borderSide: const BorderSide(color: AppColors.edge),
+          borderSide: const BorderSide(color: AppColors.fieldEdge),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadius.md),
-          borderSide: const BorderSide(color: AppColors.edge),
+          borderSide: const BorderSide(color: AppColors.fieldEdge),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadius.md),
@@ -144,6 +174,7 @@ abstract final class AppTheme {
       ),
       bottomSheetTheme: const BottomSheetThemeData(
         backgroundColor: AppColors.panel,
+        modalBarrierColor: AppColors.scrim,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(
@@ -156,7 +187,7 @@ abstract final class AppTheme {
         contentTextStyle: const TextStyle(
           color: AppColors.paper,
           fontSize: 14,
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.w700,
         ),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.md),

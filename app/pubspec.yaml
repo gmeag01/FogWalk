@@ -75,6 +75,12 @@ flutter:
     - assets/conquest/conquest.db
     - assets/conquest/conquest.version
     - assets/demo/seongsu_walk_bus_walk.jsonl
+    - assets/fonts/BarlowCondensed-OFL.txt
+  fonts:
+    - family: BarlowCondensed
+      fonts:
+        - asset: assets/fonts/BarlowCondensed-Bold.ttf
+          weight: 700
 
   # To add assets to your application, add an assets section, like this:
   # assets:
