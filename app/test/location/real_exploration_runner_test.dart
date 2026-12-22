@@ -1,0 +1,231 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:app/app_dependencies.dart';
+import 'package:app/data/database/app_database.dart';
+import 'package:app/data/models/data_source_mode.dart';
+import 'package:app/location/location_source.dart';
+import 'package:app/location/real_exploration_runner.dart';
+import 'package:app/location/trace_recorder.dart';
+import 'package:app/unlock/model.dart';
+import 'package:app/unlock/trace_io.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+class _FakeLocationSource implements LocationSource {
+  _FakeLocationSource({this.failOnStart = false});
+
+  final bool failOnStart;
+  final StreamController<TraceEvent> _controller =
+      StreamController<TraceEvent>.broadcast();
+
+  LocationSample? _latestLocation;
+  bool _running = false;
+  int startCalls = 0;
+  int stopCalls = 0;
+
+  @override
+  Stream<TraceEvent> get events => _controller.stream;
+
+  @override
+  LocationSample? get latestLocation => _latestLocation;
+
+  @override
+  bool get isRunning => _running;
+
+  @override
+  Future<void> start() async {
+    startCalls++;
+    if (failOnStart) {
+      throw StateError('location start failed');
+    }
+    _running = true;
+  }
+
+  void emit(TraceEvent event) {
+    if (!_running) return;
+    if (event is LocationSample) {
+      _latestLocation = event;
+    }
+    _controller.add(event);
+  }
+
+  @override
+  Future<void> stop() async {
+    stopCalls++;
+    _running = false;
+  }
+
+  @override
+  Future<void> dispose() async {
+    _running = false;
+    await _controller.close();
+  }
+}
+
+void main() {
+  group('RealExplorationRunner S10 파이프라인 통합', () {
+    test(
+      '네이티브 이벤트 → 해금 엔진 → DB(visited/passed/track_point) → 정복률·세션 저장까지 연결된다',
+      () async {
+        final File assetFile = File('assets/demo/seongsu_walk_bus_walk.jsonl');
+        final List<TraceEvent> events = decodeTrace(
+          assetFile.readAsStringSync(),
+        );
+
+        final AppDependencies deps = AppDependencies.inMemory();
+        addTearDown(deps.dispose);
+
+        final _FakeLocationSource source = _FakeLocationSource();
+        addTearDown(source.dispose);
+
+        // 24시간 지난 track_point가 start() 시 자동 정리되는지 확인한다.
+        final DateTime now = DateTime.fromMillisecondsSinceEpoch(1767000000000);
+        await deps.trackPointRepository.insertTrackPoint(
+          source: DataSourceMode.real,
+          recordedAtMs: now
+              .subtract(const Duration(hours: 25))
+              .millisecondsSinceEpoch,
+          lat: 37.54,
+          lng: 127.05,
+          accuracyM: 8.0,
+        );
+
+        int cellChangeCallbacks = 0;
+        int locationCallbacks = 0;
+        final RealExplorationRunner runner = RealExplorationRunner(
+          dependencies: deps,
+          locationSourceOverride: source,
+          clock: () => now,
+          onCellsChanged: () => cellChangeCallbacks++,
+          onLocationUpdated: (_) => locationCallbacks++,
+        );
+        addTearDown(runner.dispose);
+
+        await runner.start();
+        expect(runner.isRunning, isTrue);
+        expect(source.startCalls, 1);
+
+        for (final TraceEvent event in events) {
+          source.emit(event);
+        }
+        // 브로드캐스트 스트림 이벤트 전달을 대기한다.
+        await Future<void>.delayed(Duration.zero);
+
+        final String? sessionId = await runner.stopAndFinish(saveSession: true);
+        expect(sessionId, isNotNull);
+        expect(runner.isRunning, isFalse);
+        expect(source.stopCalls, 1);
+        expect(runner.sessionUnlockedCount, greaterThanOrEqualTo(6));
+        expect(runner.sessionPassedCount, greaterThanOrEqualTo(3));
+        expect(cellChangeCallbacks, greaterThan(0));
+        expect(locationCallbacks, greaterThan(0));
+
+        // REAL 데이터만 저장되고 DEMO와 완전히 격리된다.
+        final List<VisitedCell> realUnlocked = await deps.cellRepository
+            .getAllUnlockedCells(DataSourceMode.real);
+        final List<PassedCell> realPassed = await deps.cellRepository
+            .getAllPassedCells(DataSourceMode.real);
+        final List<VisitedCell> demoUnlocked = await deps.cellRepository
+            .getAllUnlockedCells(DataSourceMode.demo);
+        final List<TrackPoint> recentPoints = await deps.trackPointRepository
+            .getRecentTrackPoints(source: DataSourceMode.real, limit: 10);
+
+        expect(realUnlocked.length, runner.sessionUnlockedCount);
+        expect(realPassed.length, runner.sessionPassedCount);
+        expect(demoUnlocked, isEmpty);
+        expect(recentPoints, isNotEmpty);
+        // 25시간 전 원시 위치는 정리되어 남아 있지 않아야 한다.
+        expect(
+          recentPoints.every(
+            (p) =>
+                p.recordedAt >=
+                now.subtract(const Duration(hours: 24)).millisecondsSinceEpoch,
+          ),
+          isTrue,
+        );
+
+        // 세션과 경로가 REAL 소스로 저장된다.
+        final sessionWithRoute = await deps.sessionRepository
+            .getSessionWithRoute(sessionId!);
+        expect(sessionWithRoute, isNotNull);
+        expect(sessionWithRoute!.session.source, DataSourceMode.real.dbValue);
+        expect(
+          sessionWithRoute.session.newCells,
+          equals(runner.sessionUnlockedCount),
+        );
+        expect(sessionWithRoute.session.walkDistanceM, greaterThan(500.0));
+        expect(sessionWithRoute.session.steps, greaterThan(0));
+        expect(sessionWithRoute.routePoints, isNotEmpty);
+      },
+    );
+
+    test('TraceRecorder가 연결되어 있으면 수신한 TraceEvent를 JSONL 파일로 기록한다', () async {
+      final Directory tempDir = await Directory.systemTemp.createTemp(
+        'fogwalk_real_runner_test_',
+      );
+      addTearDown(() => tempDir.delete(recursive: true));
+
+      final AppDependencies deps = AppDependencies.inMemory();
+      addTearDown(deps.dispose);
+
+      final _FakeLocationSource source = _FakeLocationSource();
+      addTearDown(source.dispose);
+
+      final TraceRecorder recorder = TraceRecorder();
+      final File outFile = File('${tempDir.path}/trace.jsonl');
+      await recorder.start(outFile);
+      addTearDown(recorder.stop);
+
+      final RealExplorationRunner runner = RealExplorationRunner(
+        dependencies: deps,
+        locationSourceOverride: source,
+        traceRecorder: recorder,
+      );
+      addTearDown(runner.dispose);
+
+      await runner.start();
+      source.emit(const ActivitySample(tMs: 1000, kind: ActivityKind.walking));
+      source.emit(
+        const LocationSample(
+          tMs: 2000,
+          lat: 37.5446,
+          lng: 127.0557,
+          accuracyM: 6.0,
+        ),
+      );
+      source.emit(const StepSample(tMs: 3000, count: 4));
+      await Future<void>.delayed(Duration.zero);
+
+      await runner.stopAndFinish(saveSession: true);
+      await recorder.stop();
+
+      final List<TraceEvent> recorded = decodeTrace(
+        await outFile.readAsString(),
+      );
+      expect(recorded.length, 3);
+      expect(recorded[0], isA<ActivitySample>());
+      expect(recorded[1], isA<LocationSample>());
+      expect(recorded[2], isA<StepSample>());
+    });
+
+    test('위치 소스 시작이 실패하면 실행 상태와 세션을 남기지 않고 예외를 전달한다', () async {
+      final AppDependencies deps = AppDependencies.inMemory();
+      addTearDown(deps.dispose);
+
+      final _FakeLocationSource failingSource = _FakeLocationSource(
+        failOnStart: true,
+      );
+      addTearDown(failingSource.dispose);
+
+      final RealExplorationRunner runner = RealExplorationRunner(
+        dependencies: deps,
+        locationSourceOverride: failingSource,
+      );
+      addTearDown(runner.dispose);
+
+      await expectLater(runner.start(), throwsStateError);
+      expect(runner.isRunning, isFalse);
+      expect(deps.sessionRecorder.isRecording, isFalse);
+    });
+  });
+}
