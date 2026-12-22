@@ -25,6 +25,7 @@ flutter build apk --flavor demo --debug
 - flavor는 `prod`, `demo` 두 가지다. Dart 코드에서는 `isDemoBuild`(`app/lib/flavor.dart`)로 구분한다.
 - 디버그 빌드는 팀 공용 디버그 keystore(`app/android/keystore/debug-team.jks`)로 서명한다. 팀원 기기마다 서명이 달라 재설치해야 하는 문제를 막기 위해서다.
 - 네이버 지도 Client ID는 [secrets.md](secrets.md)의 위치에 넣어야 지도가 뜬다.
+- 로그인·백업이 붙을 서버 주소는 빌드할 때 `API_BASE_URL`로 넣는다. 아래 "앱에서 서버에 붙기"를 본다.
 - Drift 코드 생성이 필요하면 `dart run build_runner build --delete-conflicting-outputs`를 돌린다.
 
 ## 서버 (`server/`)
@@ -38,6 +39,16 @@ curl http://localhost:8080/api/health   # {"status":"ok"}
 
 - 개발(`local`)은 H2 메모리 DB를 쓴다. 시연 서버는 PostgreSQL을 쓰고 프로필은 `demo`로 둔다.
 - 비밀값은 `src/main/resources/application-local.yml`에 둔다(커밋 금지). 형식은 `application-local.yml.example`을 복사해서 쓴다.
+
+### 앱에서 서버에 붙기
+
+| 앱을 돌리는 곳 | 서버 주소를 넣는 방법 |
+|---|---|
+| 에뮬레이터 | 넣지 않아도 된다. 기본값 `http://10.0.2.2:8080`이 개발 PC의 8080 포트다 |
+| USB로 연결한 기기 | `adb reverse tcp:8080 tcp:8080`을 돌리고 `--dart-define=API_BASE_URL=http://localhost:8080` |
+| 밖에서 쓰는 기기 | `--dart-define=API_BASE_URL=https://<서버 주소>` |
+
+`http` 주소는 디버그 빌드에서만 된다. 릴리스·프로필 빌드는 `https`가 아니면 요청을 보내지 않고 연결 실패로 처리한다(명세 NF-6).
 
 ## 정복률 에셋 빌드 (`tools/build_assets/`)
 

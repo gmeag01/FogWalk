@@ -5,6 +5,10 @@ abstract final class AppSettingKeys {
   static const String onboardingCompleted = 'onboarding_completed';
   static const String demoModeEnabled = 'demo_mode_enabled';
   static const String lastBackupAtMs = 'last_backup_at_ms';
+
+  /// 자동 백업에 동의한 계정의 아이디. 비어 있으면 꺼진 상태다(BAK-1).
+  static const String autoBackupLoginId = 'auto_backup_login_id';
+  static const String backupPending = 'backup_pending';
   static const String samsungBatteryGuideShown = 'samsung_battery_guide_shown';
 }
 

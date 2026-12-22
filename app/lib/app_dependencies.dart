@@ -1,3 +1,5 @@
+import 'account/api_client.dart';
+import 'account/backup_service.dart';
 import 'conquest/cell_hierarchy_resolver.dart';
 import 'conquest/conquest_asset_db.dart';
 import 'conquest/conquest_service.dart';
@@ -24,6 +26,7 @@ final class AppDependencies {
     required this.conquestAssetDb,
     required this.locationChannel,
     PermissionBridge? permissionBridge,
+    ApiClient? apiClient,
   }) : permissionBridge = permissionBridge ?? MethodChannelPermissionBridge(),
        cellRepository = CellRepository(database),
        pinRepository = PinRepository(database),
@@ -39,6 +42,11 @@ final class AppDependencies {
       database,
       conquestService,
       cellResolver,
+    );
+    backupService = BackupService(
+      api: apiClient ?? ApiClient(),
+      data: backupDataRepository,
+      settings: settingsRepository,
     );
     pinService = PinService(
       pinRepository: pinRepository,
@@ -71,6 +79,7 @@ final class AppDependencies {
 
   late final ConquestService conquestService;
   late final BackupDataRepository backupDataRepository;
+  late final BackupService backupService;
   late final PinService pinService;
   late final SessionRecorder sessionRecorder;
   late final OnboardingService onboardingService;
@@ -96,7 +105,10 @@ final class AppDependencies {
   }
 
   /// 위젯 테스트 및 격리된 프리뷰용 인메모리 의존성을 생성한다.
-  factory AppDependencies.inMemory({PermissionBridge? permissionBridge}) {
+  factory AppDependencies.inMemory({
+    PermissionBridge? permissionBridge,
+    ApiClient? apiClient,
+  }) {
     const CellHierarchyResolver resolver = GridCellHierarchyResolver();
     return AppDependencies(
       database: AppDatabase.inMemory(),
@@ -106,6 +118,7 @@ final class AppDependencies {
       ),
       locationChannel: FogLocationChannel(),
       permissionBridge: permissionBridge ?? FakePermissionBridge(),
+      apiClient: apiClient,
     );
   }
 
