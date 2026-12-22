@@ -88,6 +88,13 @@ List<List<FogGeoPoint>> cellRings(List<LatLng> newCells) {
   ];
 }
 
+/// 밝은 네이버 지도 위의 경로 색. DESIGN.md 라이트 `accent`와 경로선 테두리 값이다.
+abstract final class RouteMapColors {
+  static const Color route = Color(0xFF0A7A4A);
+  static const Color outline = Color(0xFFFFFFFF);
+  static const Color cell = Color(0x4D0A7A4A);
+}
+
 /// 경로 선과 새로 연 칸 모양만 그린다(SES-3·4). 지도는 부르는 쪽에서 뒤에 깐다.
 class SessionSketch extends StatelessWidget {
   const SessionSketch({
@@ -96,6 +103,7 @@ class SessionSketch extends StatelessWidget {
     required this.newCells,
     required this.routeColor,
     required this.cellColor,
+    this.routeOutline,
     this.padding = EdgeInsets.zero,
     this.showEnds = false,
   });
@@ -104,6 +112,9 @@ class SessionSketch extends StatelessWidget {
   final List<LatLng> newCells;
   final Color routeColor;
   final Color cellColor;
+
+  /// 지도 위에서 경로가 길과 구분되게 두르는 테두리. 지도가 없으면 두지 않는다.
+  final Color? routeOutline;
 
   /// 경로와 칸을 넣을 안쪽 여백.
   final EdgeInsets padding;
@@ -119,6 +130,7 @@ class SessionSketch extends StatelessWidget {
       newCells,
       routeColor,
       cellColor,
+      routeOutline,
       padding,
       showEnds,
     ),
@@ -131,6 +143,7 @@ class _SketchPainter extends CustomPainter {
     this.newCells,
     this.routeColor,
     this.cellColor,
+    this.routeOutline,
     this.padding,
     this.showEnds,
   );
@@ -139,6 +152,7 @@ class _SketchPainter extends CustomPainter {
   final List<LatLng> newCells;
   final Color routeColor;
   final Color cellColor;
+  final Color? routeOutline;
   final EdgeInsets padding;
   final bool showEnds;
 
@@ -174,16 +188,31 @@ class _SketchPainter extends CustomPainter {
     final List<Offset> line = <Offset>[
       for (final LatLng p in route) project(p.lat, p.lng),
     ];
+    final Path path = Path()..addPolygon(line, false);
+    final Paint stroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final Color? outline = routeOutline;
+    if (outline != null) {
+      canvas.drawPath(
+        path,
+        stroke
+          ..color = outline
+          ..strokeWidth = 9,
+      );
+    }
     canvas.drawPath(
-      Path()..addPolygon(line, false),
-      Paint()
+      path,
+      stroke
         ..color = routeColor
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 5
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round,
+        ..strokeWidth = 5,
     );
     if (!showEnds) return;
+    if (outline != null) {
+      canvas.drawCircle(line.first, 9, Paint()..color = outline);
+      canvas.drawCircle(line.last, 9, Paint()..color = outline);
+    }
     canvas.drawCircle(line.first, 7, Paint()..color = routeColor);
     canvas.drawCircle(line.first, 4, Paint()..color = const Color(0xFFFFFFFF));
     canvas.drawCircle(line.last, 7, Paint()..color = routeColor);
@@ -195,5 +224,6 @@ class _SketchPainter extends CustomPainter {
       newCells != old.newCells ||
       routeColor != old.routeColor ||
       cellColor != old.cellColor ||
+      routeOutline != old.routeOutline ||
       padding != old.padding;
 }

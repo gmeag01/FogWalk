@@ -224,10 +224,12 @@ class ShareCard extends StatelessWidget {
     this.map,
   });
 
-  static const Color _bg = Color(0xFF121417);
-  static const Color _text = Color(0xFFF3F5F7);
-  static const Color _textMuted = Color(0xFFA3ABB5);
-  static const Color _accent = Color(0xFF5EE6A8);
+  // 지도를 깐 카드는 DESIGN.md 라이트 색, 지도 없는 카드는 다크 색을 쓴다
+  Color get _bg => Color(map == null ? 0xFF121417 : 0xFFF5F7F8);
+  Color get _text => Color(map == null ? 0xFFF3F5F7 : 0xFF17202A);
+  Color get _textMuted => Color(map == null ? 0xFFA3ABB5 : 0xFF5F6B76);
+  Color get _accent =>
+      map == null ? const Color(0xFF5EE6A8) : RouteMapColors.route;
   static const double _margin = 28;
 
   static Size sizeOf({required bool square}) => Size(360, square ? 360 : 640);
@@ -260,7 +262,7 @@ class ShareCard extends StatelessWidget {
           children: [
             if (map != null) ...[
               Image(image: map!, fit: BoxFit.fill),
-              // 지도 위에서도 글자가 읽히게 위아래만 어둡게 덮는다
+              // 지도 위에서도 글자가 읽히게 위아래만 바탕색으로 덮는다
               DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
@@ -286,7 +288,10 @@ class ShareCard extends StatelessWidget {
               route: shape.route,
               newCells: shape.newCells,
               routeColor: _accent,
-              cellColor: _accent.withValues(alpha: map == null ? 0.18 : 0.25),
+              cellColor: map == null
+                  ? _accent.withValues(alpha: 0.18)
+                  : RouteMapColors.cell,
+              routeOutline: map == null ? null : RouteMapColors.outline,
               padding: sketch,
             ),
             Padding(
@@ -297,7 +302,7 @@ class ShareCard extends StatelessWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
+                      Text(
                         'FOGWALK',
                         style: TextStyle(
                           color: _accent,
@@ -316,7 +321,7 @@ class ShareCard extends StatelessWidget {
                   const Spacer(),
                   Text(
                     '${formatKm(s.walkDistanceM)} · ${s.newCells}칸',
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: _text,
                       fontSize: 32,
                       fontWeight: FontWeight.w700,
@@ -325,7 +330,7 @@ class ShareCard extends StatelessWidget {
                   if (!square && dong != null)
                     Text(
                       '$dong을 걷다',
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: _text,
                         fontSize: 22,
                         fontWeight: FontWeight.w700,
@@ -337,7 +342,7 @@ class ShareCard extends StatelessWidget {
                         ? <String>[?dong, date].join(' · ')
                         : '${formatWalkTime(s.walkDurationS)} / '
                               '${formatCount(s.steps)}걸음 · $date',
-                    style: const TextStyle(color: _textMuted, fontSize: 15),
+                    style: TextStyle(color: _textMuted, fontSize: 15),
                   ),
                 ],
               ),

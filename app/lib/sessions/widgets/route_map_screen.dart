@@ -43,8 +43,8 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
             coords: <NLatLng>[
               for (final FogGeoPoint p in ring) NLatLng(p.lat, p.lng),
             ],
-            color: AppColors.lime.withValues(alpha: 0.25),
-            outlineColor: AppColors.ink.withValues(alpha: 0.6),
+            color: RouteMapColors.cell,
+            outlineColor: RouteMapColors.outline,
             outlineWidth: 1,
           ),
         if (line.length > 1)
@@ -52,12 +52,13 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
             id: 'route',
             coords: line,
             width: 6,
-            color: AppColors.lime,
-            outlineWidth: 0,
+            color: RouteMapColors.route,
+            outlineColor: RouteMapColors.outline,
+            outlineWidth: 2,
           ),
         if (line.isNotEmpty) ...<NAddableOverlay>[
-          await _endMarker('start', line.first, AppColors.paper),
-          await _endMarker('end', line.last, AppColors.lime),
+          await _endMarker('start', line.first, RouteMapColors.outline),
+          await _endMarker('end', line.last, RouteMapColors.route),
         ],
       };
       if (!mounted) return;
@@ -83,7 +84,7 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
           decoration: BoxDecoration(
             color: fill,
             shape: BoxShape.circle,
-            border: Border.all(color: AppColors.lime, width: 3),
+            border: Border.all(color: RouteMapColors.route, width: 3),
           ),
           child: const SizedBox.square(dimension: 16),
         ),

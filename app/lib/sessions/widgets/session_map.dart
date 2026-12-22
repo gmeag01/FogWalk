@@ -7,7 +7,7 @@ import '../session_recorder.dart';
 import 'route_map_screen.dart';
 import 'session_sketch.dart';
 
-/// 경로를 보여 주는 어두운 네이버 지도. [interactive]가 아니면 움직이지 않는다.
+/// 경로를 보여 주는 네이버 지도. [interactive]가 아니면 움직이지 않는다.
 class RouteBackgroundMap extends StatefulWidget {
   const RouteBackgroundMap({
     super.key,
@@ -40,9 +40,6 @@ class _RouteBackgroundMapState extends State<RouteBackgroundMap> {
           target: NLatLng(center.lat, center.lng),
           zoom: widget.viewport.zoom,
         ),
-        // 야간 모드는 내비 지도에서만 된다
-        mapType: NMapType.navi,
-        nightModeEnable: true,
         scrollGesturesEnable: widget.interactive,
         zoomGesturesEnable: widget.interactive,
         rotationGesturesEnable: false,
@@ -101,19 +98,18 @@ class _SessionMapState extends State<SessionMap> {
           SessionSketch(
             route: widget.route,
             newCells: widget.newCells,
-            routeColor: AppColors.lime,
-            cellColor: _mapLoaded
-                ? AppColors.lime.withValues(alpha: 0.25)
-                : AppColors.raised,
+            routeColor: _mapLoaded ? RouteMapColors.route : AppColors.lime,
+            cellColor: _mapLoaded ? RouteMapColors.cell : AppColors.raised,
+            routeOutline: _mapLoaded ? RouteMapColors.outline : null,
             padding: _padding,
             showEnds: true,
           ),
-          const Positioned(
+          Positioned(
             right: AppSpacing.sm,
             bottom: AppSpacing.sm,
             child: Icon(
               Icons.open_in_full_rounded,
-              color: AppColors.paper,
+              color: _mapLoaded ? AppColors.ink : AppColors.paper,
               size: 20,
             ),
           ),
