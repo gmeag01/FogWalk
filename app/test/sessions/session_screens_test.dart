@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -10,8 +11,13 @@ import 'package:app/sessions/session_summary.dart';
 import 'package:app/sessions/widgets/session_summary_screen.dart';
 import 'package:app/sessions/widgets/share_card_screen.dart';
 import 'package:flutter/services.dart';
+// ignore: implementation_imports
+import 'package:flutter_naver_map/src/widget/elements/naver_logo_widget.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+const String _onePixelPng =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
 AppDependencies _deps() => AppDependencies.inMemory(
   permissionBridge: FakePermissionBridge(
@@ -67,6 +73,14 @@ void main() {
     expect(find.text('성수2가3동에서 4칸을 열었어요'), findsOneWidget);
     expect(find.text('0.58 km'), findsOneWidget);
     expect(find.text('760'), findsOneWidget);
+
+    await tester.tap(find.bySemanticsLabel('경로 크게 보기'));
+    await tester.pumpAndSettle();
+    expect(find.text('탐험 경로'), findsOneWidget);
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('탐험 요약'), findsOneWidget);
 
     Future<Size> share() async {
       // 이미지 변환과 파일 쓰기는 실제 비동기라 runAsync 안에서 기다린다
@@ -179,6 +193,29 @@ void main() {
       shareText(summary!),
       '성수2가3동 등에서 1.20 km를 걷고 안개 3칸을 걷어 냈어요. #FogWalk',
     );
+
+    // 네이버 로고는 지도를 깐 카드에만, 지도를 깔면 반드시 넣는다
+    for (final ImageProvider? map in <ImageProvider?>[
+      null,
+      MemoryImage(base64Decode(_onePixelPng)),
+    ]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Center(
+            child: ShareCard(
+              summary: summary,
+              shape: (route: summary.route, newCells: summary.newCells),
+              square: true,
+              map: map,
+            ),
+          ),
+        ),
+      );
+      expect(
+        find.byType(NMapLogoWidget),
+        map == null ? findsNothing : findsOneWidget,
+      );
+    }
 
     await open('tiny');
     expect(find.text('성수2가3동에서 1칸을 열었어요'), findsOneWidget);

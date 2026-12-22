@@ -109,6 +109,25 @@ void main() {
     expect(recorder.isRecording, isFalse);
   });
 
+  test('정복률 증가폭은 100%에서 막는다', () async {
+    for (int i = 1; i <= 3; i++) {
+      await cell(i, 500);
+    }
+    recorder.start(source: DataSourceMode.real, startedAtMs: 1000);
+    for (int i = 4; i <= 19; i++) {
+      await cell(i, 1500);
+    }
+    final String? id = await recorder.finish(endedAtMs: 2000);
+    final ExplorationSession s = (await sessions.getSessionWithRoute(id!))!
+        .session;
+
+    // 10칸 중 3칸을 연 동에서 16칸을 더 열어도 30% → 100%
+    expect(s.newCells, 16);
+    expect(SessionRepository.decodeDongGains(s.dongGains), {
+      '1120069000': 70.0,
+    });
+  });
+
   test('기록 중이 아니면 저장하지 않는다', () async {
     expect(await recorder.finish(endedAtMs: 1), isNull);
     expect(await sessions.getSessions(DataSourceMode.real), isEmpty);

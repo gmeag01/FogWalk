@@ -1,13 +1,21 @@
+import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
+import 'package:flutter_naver_map/flutter_naver_map.dart';
+// 지도 캡처에는 로고가 빠져서 플러그인의 로고를 직접 그린다. 공개된 진입점이 없다
+// ignore: implementation_imports
+import 'package:flutter_naver_map/src/widget/elements/naver_logo_widget.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../data/database/app_database.dart';
+import '../../fog/naver_map_bootstrap.dart';
 import '../../theme/app_tokens.dart';
 import '../session_summary.dart';
+import 'session_map.dart';
 import 'session_sketch.dart';
 
 /// 와이어프레임 `07 공유 · 스토리 (#story)`, `08 공유 · 피드 (#square)`.
@@ -29,9 +37,51 @@ class _ShareCardScreenState extends State<ShareCardScreen> {
   bool _square = false;
   bool _sharing = false;
 
+  /// 200m를 잘라 남은 경로가 없으면 카드에는 집 근처일 수 있는 칸만 남는다.
+  /// 그 칸을 지도에 올리면 위치가 드러나므로 지도를 깔지 않는다(SES-5).
+  late final bool _useMap =
+      NaverMapBootstrap.isInitialized && _shape.route.isNotEmpty;
+
+  // 비율(1:1이면 true)마다 지도를 따로 캡처한다
+  final Map<bool, ImageProvider> _maps = <bool, ImageProvider>{};
+  final Map<bool, Completer<void>> _mapDone = <bool, Completer<void>>{
+    false: Completer<void>(),
+    true: Completer<void>(),
+  };
+
+  /// 네이티브 지도는 위젯 이미지 변환에 찍히지 않아서 캡처한 이미지를 카드에 넣는다.
+  Future<void> _captureMap(NaverMapController controller, bool square) async {
+    try {
+      final File file = await controller.takeSnapshot(compressQuality: 95);
+      final MemoryImage image = MemoryImage(await file.readAsBytes());
+      await file.delete();
+      if (!mounted) return;
+      await precacheImage(image, context);
+      if (mounted) setState(() => _maps[square] = image);
+    } catch (_) {
+      // 지도 없는 카드를 그대로 쓴다
+    } finally {
+      _finishMap(square);
+    }
+  }
+
+  void _finishMap(bool square) {
+    if (!_mapDone[square]!.isCompleted) _mapDone[square]!.complete();
+  }
+
   Future<void> _share() async {
     setState(() => _sharing = true);
     try {
+      if (_useMap) {
+        final bool square = _square;
+        // 오프라인이면 지도가 오지 않으니 잠깐만 기다리고 지도 없이 보낸다
+        await _mapDone[square]!.future.timeout(
+          const Duration(seconds: 5),
+          onTimeout: () => _finishMap(square),
+        );
+        await WidgetsBinding.instance.endOfFrame;
+        if (!mounted) return;
+      }
       final RenderRepaintBoundary card =
           _cardKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
       // 카드 폭 360 → 이미지 폭 1080
@@ -61,6 +111,20 @@ class _ShareCardScreenState extends State<ShareCardScreen> {
     }
   }
 
+  Widget _captureSource() {
+    final bool square = _square;
+    return RouteBackgroundMap(
+      key: ValueKey<bool>(square),
+      viewport: RouteViewport.fit(
+        route: _shape.route,
+        newCells: _shape.newCells,
+        size: ShareCard.sizeOf(square: square),
+        padding: ShareCard.sketchPadding(square: square),
+      )!,
+      onLoaded: (NaverMapController c) => _captureMap(c, square),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -82,13 +146,21 @@ class _ShareCardScreenState extends State<ShareCardScreen> {
                   // 둥근 모서리는 미리보기에만 있고 보내는 이미지에는 없다
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(AppRadius.lg),
-                    child: RepaintBoundary(
-                      key: _cardKey,
-                      child: _ShareCard(
-                        summary: widget.summary,
-                        shape: _shape,
-                        square: _square,
-                      ),
+                    child: Stack(
+                      children: [
+                        // 캡처가 끝날 때까지만 카드 뒤에 숨겨 둔다
+                        if (_useMap && !_maps.containsKey(_square))
+                          Positioned.fill(child: _captureSource()),
+                        RepaintBoundary(
+                          key: _cardKey,
+                          child: ShareCard(
+                            summary: widget.summary,
+                            shape: _shape,
+                            square: _square,
+                            map: _maps[_square],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -122,7 +194,7 @@ class _ShareCardScreenState extends State<ShareCardScreen> {
               const SizedBox(height: AppSpacing.md),
               FilledButton(
                 onPressed: _sharing ? null : _share,
-                child: const Text('공유하기'),
+                child: Text(_sharing ? '카드 준비 중' : '공유하기'),
               ),
             ],
           ),
@@ -143,80 +215,137 @@ String shareText(SessionSummary summary) {
 }
 
 /// 공유 이미지. 기기 테마·글자 크기와 상관없이 늘 같은 모양이다(DESIGN.md 4-6).
-class _ShareCard extends StatelessWidget {
-  const _ShareCard({
+class ShareCard extends StatelessWidget {
+  const ShareCard({
+    super.key,
     required this.summary,
     required this.shape,
     required this.square,
+    this.map,
   });
 
-  static const Color _bg = Color(0xFF121417);
-  static const Color _text = Color(0xFFF3F5F7);
-  static const Color _textMuted = Color(0xFFA3ABB5);
-  static const Color _accent = Color(0xFF5EE6A8);
+  // 지도를 깐 카드는 DESIGN.md 라이트 색, 지도 없는 카드는 다크 색을 쓴다
+  Color get _bg => Color(map == null ? 0xFF121417 : 0xFFF5F7F8);
+  Color get _text => Color(map == null ? 0xFFF3F5F7 : 0xFF17202A);
+  Color get _textMuted => Color(map == null ? 0xFFA3ABB5 : 0xFF5F6B76);
+  Color get _accent =>
+      map == null ? const Color(0xFF5EE6A8) : RouteMapColors.route;
+  static const double _margin = 28;
+
+  static Size sizeOf({required bool square}) => Size(360, square ? 360 : 640);
+
+  /// 위 워드마크와 아래 글자 자리를 뺀 그림 영역.
+  static EdgeInsets sketchPadding({required bool square}) =>
+      EdgeInsets.fromLTRB(_margin, 72, _margin, square ? 116 : 144);
 
   final SessionSummary summary;
   final SharedShape shape;
   final bool square;
+
+  /// 카드와 같은 크기로 캡처한 지도. 없으면 어두운 바탕만 쓴다.
+  final ImageProvider? map;
 
   @override
   Widget build(BuildContext context) {
     final ExplorationSession s = summary.session;
     final String date = formatDate(s.startedAt);
     final String? dong = summary.dongName;
+    final EdgeInsets sketch = sketchPadding(square: square);
+    final Size size = sizeOf(square: square);
     return MediaQuery.withNoTextScaling(
       child: Container(
-        width: 360,
-        height: square ? 360 : 640,
+        width: size.width,
+        height: size.height,
         color: _bg,
-        padding: const EdgeInsets.all(28),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: Stack(
+          fit: StackFit.expand,
           children: [
-            const Text(
-              'FOGWALK',
-              style: TextStyle(
-                color: _accent,
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 3,
-              ),
-            ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 24),
-                child: SessionSketch(
-                  route: shape.route,
-                  newCells: shape.newCells,
-                  routeColor: _accent,
-                  cellColor: _accent.withValues(alpha: 0.18),
+            if (map != null) ...[
+              Image(image: map!, fit: BoxFit.fill),
+              // 지도 위에서도 글자가 읽히게 위아래만 바탕색으로 덮는다
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: <Color>[
+                      _bg.withValues(alpha: 0.85),
+                      _bg.withValues(alpha: 0),
+                      _bg.withValues(alpha: 0),
+                      _bg.withValues(alpha: 0.92),
+                    ],
+                    stops: <double>[
+                      0,
+                      sketch.top * 1.4 / size.height,
+                      1 - sketch.bottom * 1.5 / size.height,
+                      1 - sketch.bottom * 0.8 / size.height,
+                    ],
+                  ),
                 ),
               ),
+            ],
+            SessionSketch(
+              route: shape.route,
+              newCells: shape.newCells,
+              routeColor: _accent,
+              cellColor: map == null
+                  ? _accent.withValues(alpha: 0.18)
+                  : RouteMapColors.cell,
+              routeOutline: map == null ? null : RouteMapColors.outline,
+              padding: sketch,
             ),
-            Text(
-              '${formatKm(s.walkDistanceM)} · ${s.newCells}칸',
-              style: const TextStyle(
-                color: _text,
-                fontSize: 32,
-                fontWeight: FontWeight.w700,
+            Padding(
+              padding: const EdgeInsets.all(_margin),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'FOGWALK',
+                        style: TextStyle(
+                          color: _accent,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 3,
+                        ),
+                      ),
+                      if (map != null)
+                        const NMapLogoWidget(
+                          naverMapController: null,
+                          logoClickEnable: false,
+                        ),
+                    ],
+                  ),
+                  const Spacer(),
+                  Text(
+                    '${formatKm(s.walkDistanceM)} · ${s.newCells}칸',
+                    style: TextStyle(
+                      color: _text,
+                      fontSize: 32,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  if (!square && dong != null)
+                    Text(
+                      '$dong을 걷다',
+                      style: TextStyle(
+                        color: _text,
+                        fontSize: 22,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  const SizedBox(height: 4),
+                  Text(
+                    square
+                        ? <String>[?dong, date].join(' · ')
+                        : '${formatWalkTime(s.walkDurationS)} / '
+                              '${formatCount(s.steps)}걸음 · $date',
+                    style: TextStyle(color: _textMuted, fontSize: 15),
+                  ),
+                ],
               ),
-            ),
-            if (!square && dong != null)
-              Text(
-                '$dong을 걷다',
-                style: const TextStyle(
-                  color: _text,
-                  fontSize: 22,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            const SizedBox(height: 4),
-            Text(
-              square
-                  ? <String>[?dong, date].join(' · ')
-                  : '${formatWalkTime(s.walkDurationS)} / '
-                        '${formatCount(s.steps)}걸음 · $date',
-              style: const TextStyle(color: _textMuted, fontSize: 15),
             ),
           ],
         ),
