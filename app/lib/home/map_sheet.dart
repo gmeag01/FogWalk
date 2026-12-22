@@ -21,7 +21,16 @@ class MapSheet extends StatelessWidget {
     ),
     child: SafeArea(
       top: false,
-      child: Material(type: MaterialType.transparency, child: child),
+      // 폴드를 펼치면 시트는 화면 폭을 다 쓰고 내용만 가운데 둔다
+      child: Center(
+        heightFactor: 1,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            maxWidth: AppLayout.maxPhoneContentWidth,
+          ),
+          child: Material(type: MaterialType.transparency, child: child),
+        ),
+      ),
     ),
   );
 }

@@ -11,6 +11,7 @@ import '../../sessions/widgets/session_timeline.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/app_tokens.dart';
+import '../../theme/fold_constrained_layout.dart';
 import '../naver_map_launcher.dart';
 import '../pin_service.dart';
 import 'pin_editor_sheet.dart';
@@ -50,68 +51,70 @@ class DiaryScreen extends StatelessWidget {
     child: Scaffold(
       backgroundColor: AppColors.ink,
       appBar: largeTitleAppBar('다이어리'),
-      body: SafeArea(
-        top: false,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 22),
-              child: TabBar(
-                isScrollable: true,
-                tabAlignment: TabAlignment.start,
-                labelPadding: EdgeInsets.only(right: 22),
-                // 밑줄이 글자 폭에만 그어지게 오른쪽 간격을 뺀다
-                indicatorPadding: EdgeInsets.only(right: 22),
-                indicatorSize: TabBarIndicatorSize.tab,
-                indicator: UnderlineTabIndicator(
-                  borderSide: BorderSide(color: AppColors.paper, width: 2),
+      body: FoldConstrainedLayout(
+        child: SafeArea(
+          top: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 22),
+                child: TabBar(
+                  isScrollable: true,
+                  tabAlignment: TabAlignment.start,
+                  labelPadding: EdgeInsets.only(right: 22),
+                  // 밑줄이 글자 폭에만 그어지게 오른쪽 간격을 뺀다
+                  indicatorPadding: EdgeInsets.only(right: 22),
+                  indicatorSize: TabBarIndicatorSize.tab,
+                  indicator: UnderlineTabIndicator(
+                    borderSide: BorderSide(color: AppColors.paper, width: 2),
+                  ),
+                  dividerColor: AppColors.divider,
+                  labelColor: AppColors.paper,
+                  unselectedLabelColor: AppColors.muted,
+                  labelStyle: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  unselectedLabelStyle: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  tabs: [
+                    Tab(text: '기록'),
+                    Tab(text: '핀'),
+                    Tab(text: '정복률'),
+                  ],
                 ),
-                dividerColor: AppColors.divider,
-                labelColor: AppColors.paper,
-                unselectedLabelColor: AppColors.muted,
-                labelStyle: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                ),
-                unselectedLabelStyle: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                ),
-                tabs: [
-                  Tab(text: '기록'),
-                  Tab(text: '핀'),
-                  Tab(text: '정복률'),
-                ],
               ),
-            ),
-            Expanded(
-              child: TabBarView(
-                children: [
-                  _SessionHistoryTab(
-                    source: source,
-                    sessionRepository: sessionRepository,
-                    conquestAssetDb: conquestService.assetDb,
-                    pinService: pinService,
-                    onboardingService: onboardingService,
-                    onStartExploring: onBackToMap,
-                  ),
-                  _PinListTab(
-                    source: source,
-                    pinService: pinService,
-                    onboardingService: onboardingService,
-                    onAddPinRequested: onAddPinRequested,
-                  ),
-                  ConquestSummaryView(
-                    source: source,
-                    conquestService: conquestService,
-                    sessionRepository: sessionRepository,
-                    currentDongCode: currentDongCode,
-                  ),
-                ],
+              Expanded(
+                child: TabBarView(
+                  children: [
+                    _SessionHistoryTab(
+                      source: source,
+                      sessionRepository: sessionRepository,
+                      conquestAssetDb: conquestService.assetDb,
+                      pinService: pinService,
+                      onboardingService: onboardingService,
+                      onStartExploring: onBackToMap,
+                    ),
+                    _PinListTab(
+                      source: source,
+                      pinService: pinService,
+                      onboardingService: onboardingService,
+                      onAddPinRequested: onAddPinRequested,
+                    ),
+                    ConquestSummaryView(
+                      source: source,
+                      conquestService: conquestService,
+                      sessionRepository: sessionRepository,
+                      currentDongCode: currentDongCode,
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     ),
@@ -450,96 +453,98 @@ class PinDetailScreen extends StatelessWidget {
           ),
         ],
       ),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.page,
-            AppSpacing.sm,
-            AppSpacing.page,
-            AppSpacing.lg,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: ListView(
-                  children: [
-                    PinPhoto(
-                      item: item,
-                      pinService: pinService,
-                      width: double.infinity,
-                      height: 190,
-                      radius: AppRadius.lg,
-                    ),
-                    const SizedBox(height: AppSpacing.lg),
-                    Text(
-                      item.displayTitle,
-                      style: const TextStyle(
-                        color: AppColors.paper,
-                        fontSize: 24,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.4,
+      body: FoldConstrainedLayout(
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.page,
+              AppSpacing.sm,
+              AppSpacing.page,
+              AppSpacing.lg,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: ListView(
+                    children: [
+                      PinPhoto(
+                        item: item,
+                        pinService: pinService,
+                        width: double.infinity,
+                        height: 190,
+                        radius: AppRadius.lg,
                       ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      subtitle,
-                      style: const TextStyle(
-                        color: AppColors.muted,
-                        fontSize: 15,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.xl),
-                    const Text(
-                      '메모',
-                      style: TextStyle(
-                        color: AppColors.paper,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    Container(
-                      width: double.infinity,
-                      constraints: const BoxConstraints(minHeight: 134),
-                      padding: const EdgeInsets.all(18),
-                      decoration: BoxDecoration(
-                        color: AppColors.panel,
-                        borderRadius: BorderRadius.circular(AppRadius.card),
-                      ),
-                      child: Text(
-                        item.pin.memo.isNotEmpty
-                            ? item.pin.memo
-                            : '작성된 메모가 없습니다.',
-                        style: TextStyle(
-                          color: item.pin.memo.isNotEmpty
-                              ? AppColors.paper
-                              : AppColors.muted,
-                          fontSize: 16,
-                          height: 1.55,
+                      const SizedBox(height: AppSpacing.lg),
+                      Text(
+                        item.displayTitle,
+                        style: const TextStyle(
+                          color: AppColors.paper,
+                          fontSize: 24,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.4,
                         ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 6),
+                      Text(
+                        subtitle,
+                        style: const TextStyle(
+                          color: AppColors.muted,
+                          fontSize: 15,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.xl),
+                      const Text(
+                        '메모',
+                        style: TextStyle(
+                          color: AppColors.paper,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      Container(
+                        width: double.infinity,
+                        constraints: const BoxConstraints(minHeight: 134),
+                        padding: const EdgeInsets.all(18),
+                        decoration: BoxDecoration(
+                          color: AppColors.panel,
+                          borderRadius: BorderRadius.circular(AppRadius.card),
+                        ),
+                        child: Text(
+                          item.pin.memo.isNotEmpty
+                              ? item.pin.memo
+                              : '작성된 메모가 없습니다.',
+                          style: TextStyle(
+                            color: item.pin.memo.isNotEmpty
+                                ? AppColors.paper
+                                : AppColors.muted,
+                            fontSize: 16,
+                            height: 1.55,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              FilledButton(
-                onPressed: () async {
-                  final bool ok = await NaverMapLauncher.openWalkDirections(
-                    destLat: item.pin.lat,
-                    destLng: item.pin.lng,
-                    destName: item.displayTitle,
-                  );
-                  if (!ok && context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('네이버 지도 길찾기를 열 수 없습니다.')),
+                const SizedBox(height: AppSpacing.md),
+                FilledButton(
+                  onPressed: () async {
+                    final bool ok = await NaverMapLauncher.openWalkDirections(
+                      destLat: item.pin.lat,
+                      destLng: item.pin.lng,
+                      destName: item.displayTitle,
                     );
-                  }
-                },
-                child: const Text('다시 가기'),
-              ),
-            ],
+                    if (!ok && context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('네이버 지도 길찾기를 열 수 없습니다.')),
+                      );
+                    }
+                  },
+                  child: const Text('다시 가기'),
+                ),
+              ],
+            ),
           ),
         ),
       ),

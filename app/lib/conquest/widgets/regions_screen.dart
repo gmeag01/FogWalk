@@ -4,6 +4,7 @@ import '../../data/models/data_source_mode.dart';
 import '../../data/repositories/session_repository.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/app_tokens.dart';
+import '../../theme/fold_constrained_layout.dart';
 import '../conquest_service.dart';
 import 'conquest_summary_view.dart';
 
@@ -26,11 +27,13 @@ class RegionsScreen extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: AppColors.ink,
     appBar: largeTitleAppBar('지역 정복률'),
-    body: ConquestSummaryView(
-      source: source,
-      conquestService: conquestService,
-      sessionRepository: sessionRepository,
-      currentDongCode: currentDongCode,
+    body: FoldConstrainedLayout(
+      child: ConquestSummaryView(
+        source: source,
+        conquestService: conquestService,
+        sessionRepository: sessionRepository,
+        currentDongCode: currentDongCode,
+      ),
     ),
   );
 }

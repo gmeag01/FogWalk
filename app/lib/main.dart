@@ -102,7 +102,7 @@ class _FogExplorerAppState extends State<FogExplorerApp> {
         // 앱 바가 없는 지도와 요약 화면에서도 상태 표시줄 글자를 어둡게 한다
         return AnnotatedRegion<SystemUiOverlayStyle>(
           value: SystemUiOverlayStyle.dark,
-          child: FoldConstrainedLayout(child: child ?? const SizedBox.shrink()),
+          child: child ?? const SizedBox.shrink(),
         );
       },
       home: _onboardingCompleted
@@ -820,23 +820,34 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
               ),
             ),
           ),
-          Positioned(top: 0, left: 0, right: 0, child: _topHud(isDemo)),
-          if (!_isExploring)
-            Builder(
-              builder: (BuildContext context) => Positioned(
-                right: AppSpacing.md,
-                bottom: MediaQuery.paddingOf(context).bottom + AppSpacing.md,
-                child: MapCircleButton(
-                  tooltip: '내 위치',
-                  onTap: _moveToMyLocation,
-                  child: const Icon(
-                    AppIcons.gps,
-                    color: AppColors.paper,
-                    size: 21,
-                  ),
-                ),
+          // 폴드를 펼치면 지도는 화면 폭을 다 쓰고 위에 얹은 것만 가운데 480 안에 둔다
+          Positioned.fill(
+            child: FoldConstrainedLayout.overlay(
+              child: Stack(
+                children: [
+                  Positioned(top: 0, left: 0, right: 0, child: _topHud(isDemo)),
+                  if (!_isExploring)
+                    Builder(
+                      builder: (BuildContext context) => Positioned(
+                        right: AppSpacing.md,
+                        bottom:
+                            MediaQuery.paddingOf(context).bottom +
+                            AppSpacing.md,
+                        child: MapCircleButton(
+                          tooltip: '내 위치',
+                          onTap: _moveToMyLocation,
+                          child: const Icon(
+                            AppIcons.gps,
+                            color: AppColors.paper,
+                            size: 21,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
+          ),
         ],
       ),
     );
@@ -1149,9 +1160,11 @@ class _PermissionsAndPocScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: AppColors.ink,
       appBar: AppBar(title: const Text('권한 · 설정'), centerTitle: true),
-      body: PermissionOnboardingHub(
-        onboardingService: dependencies.onboardingService,
-        onReplayIntroRequested: onReplayOnboarding,
+      body: FoldConstrainedLayout(
+        child: PermissionOnboardingHub(
+          onboardingService: dependencies.onboardingService,
+          onReplayIntroRequested: onReplayOnboarding,
+        ),
       ),
     );
   }

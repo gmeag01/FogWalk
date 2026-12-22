@@ -1,23 +1,26 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'app_tokens.dart';
+import 'fold_constrained_layout.dart';
 
 /// 다이어리와 지역 정복률의 앱 바. 뒤로 버튼 아래에 왼쪽 정렬 큰 제목을 둔다.
 AppBar largeTitleAppBar(String title) => AppBar(
   toolbarHeight: 48,
   bottom: PreferredSize(
     preferredSize: const Size.fromHeight(48),
-    child: Align(
-      alignment: Alignment.centerLeft,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(22, 0, 22, 4),
-        child: Text(
-          title,
-          style: const TextStyle(
-            color: AppColors.paper,
-            fontSize: 30,
-            fontWeight: FontWeight.w700,
-            letterSpacing: -0.4,
+    child: FoldConstrainedLayout.overlay(
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(22, 0, 22, 4),
+          child: Text(
+            title,
+            style: const TextStyle(
+              color: AppColors.paper,
+              fontSize: 30,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.4,
+            ),
           ),
         ),
       ),
@@ -176,6 +179,7 @@ abstract final class AppTheme {
         backgroundColor: AppColors.panel,
         modalBarrierColor: AppColors.scrim,
         surfaceTintColor: Colors.transparent,
+        constraints: BoxConstraints(maxWidth: AppLayout.maxPhoneContentWidth),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(
             top: Radius.circular(AppRadius.xl),

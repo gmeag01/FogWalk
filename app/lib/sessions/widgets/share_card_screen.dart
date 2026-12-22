@@ -14,6 +14,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../data/database/app_database.dart';
 import '../../fog/naver_map_bootstrap.dart';
 import '../../theme/app_tokens.dart';
+import '../../theme/fold_constrained_layout.dart';
 import '../session_summary.dart';
 import 'session_map.dart';
 import 'session_sketch.dart';
@@ -130,73 +131,75 @@ class _ShareCardScreenState extends State<ShareCardScreen> {
     return Scaffold(
       backgroundColor: AppColors.ink,
       appBar: AppBar(title: const Text('공유 카드'), centerTitle: true),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.page,
-            0,
-            AppSpacing.page,
-            AppSpacing.md,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: FittedBox(
-                  // 둥근 모서리는 미리보기에만 있고 보내는 이미지에는 없다
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(AppRadius.lg),
-                    child: Stack(
-                      children: [
-                        // 캡처가 끝날 때까지만 카드 뒤에 숨겨 둔다
-                        if (_useMap && !_maps.containsKey(_square))
-                          Positioned.fill(child: _captureSource()),
-                        RepaintBoundary(
-                          key: _cardKey,
-                          child: ShareCard(
-                            summary: widget.summary,
-                            shape: _shape,
-                            square: _square,
-                            map: _maps[_square],
+      body: FoldConstrainedLayout(
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.page,
+              0,
+              AppSpacing.page,
+              AppSpacing.md,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: FittedBox(
+                    // 둥근 모서리는 미리보기에만 있고 보내는 이미지에는 없다
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(AppRadius.lg),
+                      child: Stack(
+                        children: [
+                          // 캡처가 끝날 때까지만 카드 뒤에 숨겨 둔다
+                          if (_useMap && !_maps.containsKey(_square))
+                            Positioned.fill(child: _captureSource()),
+                          RepaintBoundary(
+                            key: _cardKey,
+                            child: ShareCard(
+                              summary: widget.summary,
+                              shape: _shape,
+                              square: _square,
+                              map: _maps[_square],
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              const Text(
-                '경로 양 끝 200m는 공유에서 제외돼요.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: AppColors.muted, fontSize: 13),
-              ),
-              DefaultTabController(
-                length: 2,
-                child: TabBar(
-                  onTap: (int i) => setState(() => _square = i == 1),
-                  indicatorColor: AppColors.paper,
-                  indicatorWeight: 2,
-                  indicatorSize: TabBarIndicatorSize.label,
-                  dividerColor: Colors.transparent,
-                  labelColor: AppColors.paper,
-                  unselectedLabelColor: AppColors.muted,
-                  labelStyle: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
-                  tabs: const [
-                    Tab(text: '스토리 9:16'),
-                    Tab(text: '피드 1:1'),
-                  ],
+                const SizedBox(height: AppSpacing.md),
+                const Text(
+                  '경로 양 끝 200m는 공유에서 제외돼요.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: AppColors.muted, fontSize: 13),
                 ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              FilledButton(
-                onPressed: _sharing ? null : _share,
-                child: Text(_sharing ? '카드 준비 중' : '공유하기'),
-              ),
-            ],
+                DefaultTabController(
+                  length: 2,
+                  child: TabBar(
+                    onTap: (int i) => setState(() => _square = i == 1),
+                    indicatorColor: AppColors.paper,
+                    indicatorWeight: 2,
+                    indicatorSize: TabBarIndicatorSize.label,
+                    dividerColor: Colors.transparent,
+                    labelColor: AppColors.paper,
+                    unselectedLabelColor: AppColors.muted,
+                    labelStyle: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    tabs: const [
+                      Tab(text: '스토리 9:16'),
+                      Tab(text: '피드 1:1'),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                FilledButton(
+                  onPressed: _sharing ? null : _share,
+                  child: Text(_sharing ? '카드 준비 중' : '공유하기'),
+                ),
+              ],
+            ),
           ),
         ),
       ),

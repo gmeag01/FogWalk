@@ -180,7 +180,19 @@ class _SessionSummaryScreenState extends State<SessionSummaryScreen> {
                       top: Radius.circular(AppRadius.xl),
                     ),
                   ),
-                  child: SafeArea(top: false, child: _sheet(data)),
+                  child: SafeArea(
+                    top: false,
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      heightFactor: 1,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          maxWidth: AppLayout.maxPhoneContentWidth,
+                        ),
+                        child: _sheet(data),
+                      ),
+                    ),
+                  ),
                 ),
               ],
             ),

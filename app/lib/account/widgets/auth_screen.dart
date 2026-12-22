@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme/app_tokens.dart';
+import '../../theme/fold_constrained_layout.dart';
 import '../api_client.dart';
 
 /// 와이어프레임 `14 로그인 (#login)`, `15 회원가입 (#signup)`, `27 로그인 오류`.
@@ -131,93 +132,95 @@ class _AuthScreenState extends State<AuthScreen> {
     return Scaffold(
       backgroundColor: AppColors.ink,
       appBar: AppBar(title: Text(title), centerTitle: true),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.page,
-            0,
-            AppSpacing.page,
-            AppSpacing.md,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: AutofillGroup(
-                  child: ListView(
-                    children: [
-                      const SizedBox(height: AppSpacing.xl),
-                      const Text(
-                        'FogWalk',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: AppColors.lime,
-                          fontSize: 32,
-                          fontWeight: FontWeight.w700,
+      body: FoldConstrainedLayout.overlay(
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.page,
+              0,
+              AppSpacing.page,
+              AppSpacing.md,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: AutofillGroup(
+                    child: ListView(
+                      children: [
+                        const SizedBox(height: AppSpacing.xl),
+                        const Text(
+                          'FogWalk',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: AppColors.lime,
+                            fontSize: 32,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: AppSpacing.xxl),
-                      _field(
-                        label: '아이디',
-                        helper: _signup ? '영문 소문자, 숫자, 밑줄로 4~20자' : null,
-                        controller: _loginId,
-                        error: _loginIdError,
-                        autofillHint: _signup
-                            ? AutofillHints.newUsername
-                            : AutofillHints.username,
-                      ),
-                      _field(
-                        label: '비밀번호',
-                        helper: _signup ? '영문과 숫자를 모두 넣어 8자 이상' : null,
-                        controller: _password,
-                        error: _passwordError,
-                        obscure: true,
-                        last: !_signup,
-                        autofillHint: _signup
-                            ? AutofillHints.newPassword
-                            : AutofillHints.password,
-                      ),
-                      if (_signup)
+                        const SizedBox(height: AppSpacing.xxl),
                         _field(
-                          label: '비밀번호 확인',
-                          controller: _confirm,
-                          error: _confirmError,
-                          obscure: true,
-                          last: true,
-                          autofillHint: AutofillHints.newPassword,
+                          label: '아이디',
+                          helper: _signup ? '영문 소문자, 숫자, 밑줄로 4~20자' : null,
+                          controller: _loginId,
+                          error: _loginIdError,
+                          autofillHint: _signup
+                              ? AutofillHints.newUsername
+                              : AutofillHints.username,
                         ),
-                    ],
-                  ),
-                ),
-              ),
-              if (caption != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                  child: Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      caption,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: AppColors.muted,
-                        fontSize: 13,
-                      ),
+                        _field(
+                          label: '비밀번호',
+                          helper: _signup ? '영문과 숫자를 모두 넣어 8자 이상' : null,
+                          controller: _password,
+                          error: _passwordError,
+                          obscure: true,
+                          last: !_signup,
+                          autofillHint: _signup
+                              ? AutofillHints.newPassword
+                              : AutofillHints.password,
+                        ),
+                        if (_signup)
+                          _field(
+                            label: '비밀번호 확인',
+                            controller: _confirm,
+                            error: _confirmError,
+                            obscure: true,
+                            last: true,
+                            autofillHint: AutofillHints.newPassword,
+                          ),
+                      ],
                     ),
                   ),
                 ),
-              FilledButton(
-                onPressed: _busy || _lockedUntil != null ? null : _submit,
-                child: _busy
-                    ? SizedBox.square(
-                        dimension: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          semanticsLabel: '$title하는 중',
+                if (caption != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        caption,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: AppColors.muted,
+                          fontSize: 13,
                         ),
-                      )
-                    : Text(title),
-              ),
-            ],
+                      ),
+                    ),
+                  ),
+                FilledButton(
+                  onPressed: _busy || _lockedUntil != null ? null : _submit,
+                  child: _busy
+                      ? SizedBox.square(
+                          dimension: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            semanticsLabel: '$title하는 중',
+                          ),
+                        )
+                      : Text(title),
+                ),
+              ],
+            ),
           ),
         ),
       ),
