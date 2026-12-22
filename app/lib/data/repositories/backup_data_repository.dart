@@ -135,6 +135,7 @@ class BackupDataRepository {
 
     await _db.transaction(() async {
       // 규칙 2·3: 칸은 합집합, 같은 칸이면 이른 first_at. 행정동·reachable·중심은 다시 계산
+      // 칸은 cell_id 하나에 한 행이라, 같은 칸이 DEMO로 있으면 REAL로 바꾼다(규칙 6)
       for (final (int cellId, int firstAt) in _cellPairs(
         payload['visitedCells'],
       )) {
@@ -157,8 +158,13 @@ class BackupDataRepository {
                 centerLng: center.lng,
               ),
               onConflict: DoUpdate(
-                (old) => VisitedCellsCompanion(firstAt: Value(firstAt)),
-                where: (old) => old.firstAt.isBiggerThanValue(firstAt),
+                (old) => VisitedCellsCompanion(
+                  firstAt: Value(firstAt),
+                  source: Value(real),
+                ),
+                where: (old) =>
+                    old.firstAt.isBiggerThanValue(firstAt) |
+                    old.source.equals(real).not(),
               ),
             );
         if (row != null) mergedVisited++;
@@ -176,8 +182,13 @@ class BackupDataRepository {
                 source: Value(real),
               ),
               onConflict: DoUpdate(
-                (old) => PassedCellsCompanion(firstAt: Value(firstAt)),
-                where: (old) => old.firstAt.isBiggerThanValue(firstAt),
+                (old) => PassedCellsCompanion(
+                  firstAt: Value(firstAt),
+                  source: Value(real),
+                ),
+                where: (old) =>
+                    old.firstAt.isBiggerThanValue(firstAt) |
+                    old.source.equals(real).not(),
               ),
             );
         if (row != null) mergedPassed++;
