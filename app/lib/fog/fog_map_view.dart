@@ -5,6 +5,7 @@ import 'package:flutter_naver_map/flutter_naver_map.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_dependencies.dart';
+import '../conquest/h3_cell_index.dart';
 import '../data/models/data_source_mode.dart';
 import '../theme/app_tokens.dart';
 import 'fog_cell_geometry.dart';
@@ -108,7 +109,7 @@ class FogMapView extends StatefulWidget {
     required this.currentLng,
     this.pendingPoints = const <({double lat, double lng})>{},
     this.controller,
-    this.geometry = const HexFogCellGeometry(),
+    this.geometry,
     this.config = const FogRenderConfig(),
     this.onMapLongTapped,
     this.onSymbolTapped,
@@ -121,7 +122,7 @@ class FogMapView extends StatefulWidget {
   final double currentLng;
   final Set<({double lat, double lng})> pendingPoints;
   final FogMapController? controller;
-  final FogCellGeometry geometry;
+  final FogCellGeometry? geometry;
   final FogRenderConfig config;
   final void Function(double lat, double lng)? onMapLongTapped;
   final void Function(double lat, double lng, String placeName)? onSymbolTapped;
@@ -134,6 +135,18 @@ class FogMapView extends StatefulWidget {
 class _FogMapViewState extends State<FogMapView> {
   late final FogOverlayController _overlayController;
 
+  FogCellGeometry _resolveGeometry() {
+    final FogCellGeometry? explicit = widget.geometry;
+    if (explicit != null) {
+      return explicit;
+    }
+    final resolver = widget.dependencies.cellResolver;
+    if (resolver is H3CellIndex) {
+      return H3FogCellGeometry(resolver.h3);
+    }
+    return const HexFogCellGeometry();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -142,7 +155,7 @@ class _FogMapViewState extends State<FogMapView> {
       sourceMode: widget.sourceMode,
       currentLat: widget.currentLat,
       currentLng: widget.currentLng,
-      geometry: widget.geometry,
+      geometry: _resolveGeometry(),
       config: widget.config,
       zoomNotifier: widget.controller?.zoomNotifier,
       statsNotifier: widget.controller?.statsNotifier,
