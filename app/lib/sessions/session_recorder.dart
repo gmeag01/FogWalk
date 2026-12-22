@@ -75,42 +75,46 @@ class SessionRecorder {
     if (id == null) return null;
     _id = null;
 
-    final String source = _source.dbValue;
-    final List<VisitedCell> newCells =
-        await (_db.select(_db.visitedCells)..where(
-              (t) =>
-                  t.source.equals(source) &
-                  t.firstAt.isBetweenValues(_startedAtMs, endedAtMs),
-            ))
-            .get();
-    final int pinCount = await _db.pins
-        .count(
-          where: (t) =>
-              t.source.equals(source) &
-              t.deleted.equals(false) &
-              t.createdAt.isBetweenValues(_startedAtMs, endedAtMs),
-        )
-        .getSingle();
+    try {
+      final String source = _source.dbValue;
+      final List<VisitedCell> newCells = await _sessions
+          .getCellsFirstVisitedBetween(
+            source: source,
+            fromMs: _startedAtMs,
+            toMs: endedAtMs,
+          );
+      final int pinCount = await _db.pins
+          .count(
+            where: (t) =>
+                t.source.equals(source) &
+                t.deleted.equals(false) &
+                t.createdAt.isBetweenValues(_startedAtMs, endedAtMs),
+          )
+          .getSingle();
 
-    final WalkProgress? p = _progress;
-    await _db.transaction(() async {
-      await _sessions.upsertSession(
-        id: id,
-        source: _source,
-        startedAtMs: _startedAtMs,
-        endedAtMs: endedAtMs,
-        walkDistanceM: p?.meters ?? 0,
-        walkDurationS: ((p?.durationMs ?? 0) / 1000).round(),
-        steps: p?.steps ?? 0,
-        newCells: newCells.length,
-        dongGains: _dongGains(newCells),
-        pinCount: pinCount,
-      );
-      await _sessions.saveSessionRoute(
-        sessionId: id,
-        points: simplifyRoute(_route, routeToleranceM),
-      );
-    });
+      final WalkProgress? p = _progress;
+      await _db.transaction(() async {
+        await _sessions.upsertSession(
+          id: id,
+          source: _source,
+          startedAtMs: _startedAtMs,
+          endedAtMs: endedAtMs,
+          walkDistanceM: p?.meters ?? 0,
+          walkDurationS: ((p?.durationMs ?? 0) / 1000).round(),
+          steps: p?.steps ?? 0,
+          newCells: newCells.length,
+          dongGains: _dongGains(newCells),
+          pinCount: pinCount,
+        );
+        await _sessions.saveSessionRoute(
+          sessionId: id,
+          points: simplifyRoute(_route, routeToleranceM),
+        );
+      });
+    } catch (_) {
+      _id = id; // 탐험 OFF를 다시 누르면 같은 기록으로 저장한다
+      rethrow;
+    }
     _route.clear();
     return id;
   }
