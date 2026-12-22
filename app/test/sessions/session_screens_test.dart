@@ -74,6 +74,14 @@ void main() {
     expect(find.text('0.58 km'), findsOneWidget);
     expect(find.text('760'), findsOneWidget);
 
+    await tester.tap(find.bySemanticsLabel('경로 크게 보기'));
+    await tester.pumpAndSettle();
+    expect(find.text('탐험 경로'), findsOneWidget);
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('탐험 요약'), findsOneWidget);
+
     Future<Size> share() async {
       // 이미지 변환과 파일 쓰기는 실제 비동기라 runAsync 안에서 기다린다
       await tester.runAsync(() async {

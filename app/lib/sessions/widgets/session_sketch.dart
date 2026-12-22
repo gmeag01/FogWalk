@@ -21,7 +21,7 @@ final class RouteViewport {
   }) {
     final List<LatLng> all = <LatLng>[
       ...route,
-      for (final List<FogGeoPoint> ring in _cellRings(newCells))
+      for (final List<FogGeoPoint> ring in cellRings(newCells))
         for (final FogGeoPoint p in ring) (lat: p.lat, lng: p.lng),
     ];
     if (all.isEmpty) return null;
@@ -77,7 +77,7 @@ final class RouteViewport {
 }
 
 /// 새로 연 칸들의 육각형. 지도 안개와 같은 칸 모양을 쓴다.
-List<List<FogGeoPoint>> _cellRings(List<LatLng> newCells) {
+List<List<FogGeoPoint>> cellRings(List<LatLng> newCells) {
   const FogCellGeometry geometry = HexFogCellGeometry();
   return <List<FogGeoPoint>>[
     for (final FogHexCoord hex in <FogHexCoord>{
@@ -154,7 +154,7 @@ class _SketchPainter extends CustomPainter {
     final Offset Function(double, double) project = viewport.project;
 
     final Paint cellPaint = Paint()..color = cellColor;
-    for (final List<FogGeoPoint> ring in _cellRings(newCells)) {
+    for (final List<FogGeoPoint> ring in cellRings(newCells)) {
       final Offset center = ring
           .take(6)
           .map((FogGeoPoint p) => project(p.lat, p.lng))
