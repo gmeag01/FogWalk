@@ -76,13 +76,12 @@ class SessionRecorder {
     _id = null;
 
     final String source = _source.dbValue;
-    final List<VisitedCell> newCells =
-        await (_db.select(_db.visitedCells)..where(
-              (t) =>
-                  t.source.equals(source) &
-                  t.firstAt.isBetweenValues(_startedAtMs, endedAtMs),
-            ))
-            .get();
+    final List<VisitedCell> newCells = await _sessions
+        .getCellsFirstVisitedBetween(
+          source: source,
+          fromMs: _startedAtMs,
+          toMs: endedAtMs,
+        );
     final int pinCount = await _db.pins
         .count(
           where: (t) =>

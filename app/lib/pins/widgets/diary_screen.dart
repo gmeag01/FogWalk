@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../conquest/conquest_asset_db.dart';
 import '../../conquest/conquest_models.dart';
 import '../../conquest/conquest_service.dart';
 import '../../conquest/widgets/conquest_summary_view.dart';
@@ -9,6 +10,8 @@ import '../../data/database/app_database.dart';
 import '../../data/models/data_source_mode.dart';
 import '../../data/repositories/session_repository.dart';
 import '../../onboarding/onboarding_service.dart';
+import '../../sessions/session_summary.dart';
+import '../../sessions/widgets/session_summary_screen.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_tokens.dart';
 import '../naver_map_launcher.dart';
@@ -106,6 +109,7 @@ class _DiaryScreenState extends State<DiaryScreen> {
                 _SessionHistoryTab(
                   source: widget.source,
                   sessionRepository: widget.sessionRepository,
+                  conquestAssetDb: widget.conquestService.assetDb,
                 ),
                 _PinListTab(
                   source: widget.source,
@@ -172,10 +176,12 @@ class _SessionHistoryTab extends StatelessWidget {
   const _SessionHistoryTab({
     required this.source,
     required this.sessionRepository,
+    required this.conquestAssetDb,
   });
 
   final DataSourceMode source;
   final SessionRepository? sessionRepository;
+  final ConquestAssetDb conquestAssetDb;
 
   @override
   Widget build(BuildContext context) {
@@ -226,60 +232,76 @@ class _SessionHistoryTab extends StatelessWidget {
             lastMonth = dt.month;
           }
 
-          final int mins = (s.walkDurationS / 60).round().clamp(1, 9999);
-          final String distKm = (s.walkDistanceM / 1000.0).toStringAsFixed(2);
+          final String? topDongCode = topDongGain(s)?.key;
+          final String? dongName = topDongCode == null
+              ? null
+              : conquestAssetDb.getDong(topDongCode)?.name;
           children.add(
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 18,
-                  vertical: 15,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.panel,
+              child: Material(
+                color: AppColors.panel,
+                borderRadius: BorderRadius.circular(AppRadius.card),
+                child: InkWell(
                   borderRadius: BorderRadius.circular(AppRadius.card),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '새로 연 칸 ${s.newCells}칸',
-                            style: const TextStyle(
-                              color: AppColors.paper,
-                              fontSize: 17,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '${dt.month}월 ${dt.day}일   ·   $mins분',
-                            style: const TextStyle(
-                              color: AppColors.muted,
-                              fontSize: 13,
-                            ),
-                          ),
-                        ],
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => SessionSummaryScreen(
+                        sessionId: s.id,
+                        sessionRepository: repo,
+                        conquestAssetDb: conquestAssetDb,
                       ),
                     ),
-                    Text(
-                      '$distKm km',
-                      style: const TextStyle(
-                        color: AppColors.lime,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                      ),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 15,
                     ),
-                    const SizedBox(width: 8),
-                    const Icon(
-                      Icons.chevron_right_rounded,
-                      color: AppColors.muted,
-                      size: 20,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                dongName ?? '새로 연 칸 ${s.newCells}칸',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: AppColors.paper,
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                '${formatDate(s.startedAt)}   ·   ${formatWalkTime(s.walkDurationS)}',
+                                style: const TextStyle(
+                                  color: AppColors.muted,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Text(
+                          formatKm(s.walkDistanceM),
+                          style: const TextStyle(
+                            color: AppColors.lime,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        const Icon(
+                          Icons.chevron_right_rounded,
+                          color: AppColors.muted,
+                          size: 20,
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),

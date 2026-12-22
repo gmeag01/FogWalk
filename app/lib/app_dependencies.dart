@@ -13,6 +13,7 @@ import 'location/fog_location_channel.dart';
 import 'onboarding/onboarding_service.dart';
 import 'onboarding/permission_channel.dart';
 import 'pins/pin_service.dart';
+import 'sessions/session_recorder.dart';
 
 /// C 파트(로컬 DB·정복률·핀·권한 온보딩·포그라운드 위치 채널) 의존성 컨테이너.
 final class AppDependencies {
@@ -43,6 +44,11 @@ final class AppDependencies {
       conquestAssetDb: conquestAssetDb,
       cellResolver: cellResolver,
     );
+    sessionRecorder = SessionRecorder(
+      database: database,
+      sessionRepository: sessionRepository,
+      conquestAssetDb: conquestAssetDb,
+    );
     onboardingService = OnboardingService(
       settingsRepository: settingsRepository,
       permissionBridge: this.permissionBridge,
@@ -65,6 +71,7 @@ final class AppDependencies {
   late final ConquestService conquestService;
   late final BackupDataRepository backupDataRepository;
   late final PinService pinService;
+  late final SessionRecorder sessionRecorder;
   late final OnboardingService onboardingService;
 
   /// 프로덕션 로컬 SQLite DB와 `conquest.db` 에셋(없으면 샘플 인메모리 DB)으로 초기화한다.

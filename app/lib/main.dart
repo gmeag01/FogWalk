@@ -1,7 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:uuid/uuid.dart';
 
 import 'app_dependencies.dart';
 import 'conquest/conquest_models.dart';
@@ -17,10 +16,12 @@ import 'onboarding/widgets/permission_rationale_sheet.dart';
 import 'onboarding/widgets/samsung_battery_guide_sheet.dart';
 import 'pins/widgets/diary_screen.dart';
 import 'pins/widgets/pin_editor_sheet.dart';
+import 'sessions/widgets/session_summary_screen.dart';
 import 'theme/app_icons.dart';
 import 'theme/app_theme.dart';
 import 'theme/app_tokens.dart';
 import 'theme/fold_constrained_layout.dart';
+import 'unlock/model.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -108,8 +109,6 @@ class FogExplorerHomeShell extends StatefulWidget {
 }
 
 class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
-  static const Uuid _uuid = Uuid();
-
   final FogMapController _fogMapController = FogMapController();
 
   DataSourceMode _sourceMode = isDemoBuild
@@ -117,7 +116,6 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
       : DataSourceMode.real;
 
   bool _isExploring = false;
-  int? _sessionStartedAtMs;
   int _sessionNewCells = 0;
 
   // 샘플 시뮬레이션 기준 위치 (성수2가3동)
@@ -216,38 +214,39 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
     }
 
     if (!mounted) return;
+    widget.dependencies.sessionRecorder.start(
+      source: _sourceMode,
+      startedAtMs: DateTime.now().millisecondsSinceEpoch,
+    );
     setState(() {
       _isExploring = true;
-      _sessionStartedAtMs = DateTime.now().millisecondsSinceEpoch;
       _sessionNewCells = 0;
     });
   }
 
-  /// 와이어프레임 `01 (#map)` -> `[탐험 OFF]`: 세션 저장 후 `#ready` 복귀.
+  /// 와이어프레임 `01 (#map)` -> `[탐험 OFF]`: 기록 저장 후 `06 (#summary)`로 이동.
   Future<void> _stopExploration() async {
-    final int nowMs = DateTime.now().millisecondsSinceEpoch;
-    final int startedAt = _sessionStartedAtMs ?? (nowMs - 60000);
-    final int durationS = ((nowMs - startedAt) / 1000).round().clamp(60, 86400);
-
-    await widget.dependencies.sessionRepository.upsertSession(
-      id: _uuid.v4(),
-      source: _sourceMode,
-      startedAtMs: startedAt,
-      endedAtMs: nowMs,
-      walkDistanceM: (_sessionNewCells * 145.0).clamp(120.0, 99999.0),
-      walkDurationS: durationS,
-      steps: (_sessionNewCells * 190).clamp(150, 999999),
-      newCells: _sessionNewCells,
+    final String? sessionId = await widget.dependencies.sessionRecorder.finish(
+      endedAtMs: DateTime.now().millisecondsSinceEpoch,
     );
-
-    if (!mounted) return;
+    if (!mounted || sessionId == null) return;
     setState(() {
       _isExploring = false;
-      _sessionStartedAtMs = null;
       _sessionNewCells = 0;
     });
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('탐험 기록이 다이어리에 저장되었습니다.')));
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext routeContext) => SessionSummaryScreen(
+          sessionId: sessionId,
+          sessionRepository: widget.dependencies.sessionRepository,
+          conquestAssetDb: widget.dependencies.conquestAssetDb,
+          onOpenDiary: () {
+            Navigator.of(routeContext).pop();
+            _openDiary();
+          },
+        ),
+      ),
+    );
   }
 
   ({double lat, double lng}) _simulatedPointForStep(int step) {
@@ -280,9 +279,26 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
         _sessionNewCells++;
       }
     });
+    if (_isExploring) _recordSimulatedWalk(lat, lng);
     await _refreshConquestHud();
     _fogMapController.refreshFog();
     await _fogMapController.moveToLocation(lat, lng);
+  }
+
+  /// 플러그인과 해금 엔진이 연결되기 전까지 테스트 버튼 한 번을 145m 도보로 기록한다.
+  void _recordSimulatedWalk(double lat, double lng) {
+    final int nowMs = DateTime.now().millisecondsSinceEpoch;
+    widget.dependencies.sessionRecorder
+      ..onUnlockEvent(ModeChanged(MotionMode.walking, nowMs))
+      ..onLocation(LocationSample(tMs: nowMs, lat: lat, lng: lng, accuracyM: 5))
+      ..onUnlockEvent(
+        WalkProgress(
+          _sessionNewCells * 145.0,
+          _sessionNewCells * 110000,
+          _sessionNewCells * 190,
+          nowMs,
+        ),
+      );
   }
 
   Future<void> _resetDemoData() async {

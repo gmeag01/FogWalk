@@ -106,6 +106,19 @@ class SessionRepository {
     );
   }
 
+  /// [fromMs]~[toMs] 안에 처음 해금한 칸. 탐험 기록의 "새 칸"을 셀 때와 그릴 때 함께 쓴다.
+  Future<List<VisitedCell>> getCellsFirstVisitedBetween({
+    required String source,
+    required int fromMs,
+    required int toMs,
+  }) {
+    return (_db.select(_db.visitedCells)..where(
+          (t) =>
+              t.source.equals(source) & t.firstAt.isBetweenValues(fromMs, toMs),
+        ))
+        .get();
+  }
+
   /// 좌표 목록을 Google Encoded Polyline(정밀도 5) 문자열로 바꾼다. 명세서 4-2.
   static String encodeRoutePoints(List<({double lat, double lng})> points) {
     final StringBuffer out = StringBuffer();
