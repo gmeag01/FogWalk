@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../theme/app_tokens.dart';
 import '../../theme/fogwalk_mascot.dart';
+import '../../theme/fold_constrained_layout.dart';
 
 /// 와이어프레임 `03 첫 실행 (#intro)` · `ONB-1` 준수 첫 실행 화면.
 ///
@@ -37,58 +38,60 @@ class _OnboardingIntroScreenState extends State<OnboardingIntroScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.ink,
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.page,
-            AppSpacing.xl,
-            AppSpacing.page,
-            AppSpacing.xl,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const SizedBox(height: AppSpacing.md),
-              const Text(
-                'F O G W A L K',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: AppColors.lime,
-                  fontSize: 17,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 3.0,
+      body: FoldConstrainedLayout(
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.page,
+              AppSpacing.xl,
+              AppSpacing.page,
+              AppSpacing.xl,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SizedBox(height: AppSpacing.md),
+                const Text(
+                  'F O G W A L K',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: AppColors.lime,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 3.0,
+                  ),
                 ),
-              ),
-              const Spacer(flex: 2),
-              const Center(child: FogWalkHeroMascot(size: 228)),
-              const Spacer(flex: 2),
-              const Text(
-                '걸을수록 선명해지는\n나만의 지도',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: AppColors.paper,
-                  fontSize: 28,
-                  fontWeight: FontWeight.w700,
-                  height: 1.35,
-                  letterSpacing: -0.5,
+                const Spacer(flex: 2),
+                const Center(child: FogWalkHeroMascot(size: 228)),
+                const Spacer(flex: 2),
+                const Text(
+                  '걸을수록 선명해지는\n나만의 지도',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: AppColors.paper,
+                    fontSize: 28,
+                    fontWeight: FontWeight.w700,
+                    height: 1.35,
+                    letterSpacing: -0.5,
+                  ),
                 ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              const Text(
-                '걸어서 지나간 칸의 안개가 걷혀요.\n탐험할 때 위치와 걸음 권한을 요청해요.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: AppColors.muted,
-                  fontSize: 16,
-                  height: 1.65,
+                const SizedBox(height: AppSpacing.md),
+                const Text(
+                  '걸어서 지나간 칸의 안개가 걷혀요.\n탐험할 때 위치와 걸음 권한을 요청해요.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: AppColors.muted,
+                    fontSize: 16,
+                    height: 1.65,
+                  ),
                 ),
-              ),
-              const Spacer(flex: 2),
-              FilledButton(
-                onPressed: _submitting ? null : _finish,
-                child: const Text('지도 둘러보기'),
-              ),
-            ],
+                const Spacer(flex: 2),
+                FilledButton(
+                  onPressed: _submitting ? null : _finish,
+                  child: const Text('지도 둘러보기'),
+                ),
+              ],
+            ),
           ),
         ),
       ),

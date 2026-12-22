@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/data_source_mode.dart';
 import '../../theme/app_tokens.dart';
+import '../../theme/fold_constrained_layout.dart';
 import '../conquest_models.dart';
 import '../conquest_service.dart';
 import 'conquest_summary_view.dart';
@@ -41,24 +42,26 @@ class _RegionsScreenState extends State<RegionsScreen> {
     return Scaffold(
       backgroundColor: AppColors.ink,
       appBar: AppBar(title: const Text('지역 정복률'), centerTitle: true),
-      body: FutureBuilder<ConquestSummary>(
-        future: _summaryFuture,
-        builder: (BuildContext context, AsyncSnapshot<ConquestSummary> snap) {
-          if (snap.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final ConquestSummary? summary = snap.data;
-          if (summary == null) {
-            return const Center(child: Text('정복률 정보를 불러오지 못했습니다.'));
-          }
-          return RefreshIndicator(
-            onRefresh: () async => _refresh(),
-            child: ConquestSummaryView(
-              summary: summary,
-              isDemoMode: widget.source == DataSourceMode.demo,
-            ),
-          );
-        },
+      body: FoldConstrainedLayout(
+        child: FutureBuilder<ConquestSummary>(
+          future: _summaryFuture,
+          builder: (BuildContext context, AsyncSnapshot<ConquestSummary> snap) {
+            if (snap.connectionState == ConnectionState.waiting) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            final ConquestSummary? summary = snap.data;
+            if (summary == null) {
+              return const Center(child: Text('정복률 정보를 불러오지 못했습니다.'));
+            }
+            return RefreshIndicator(
+              onRefresh: () async => _refresh(),
+              child: ConquestSummaryView(
+                summary: summary,
+                isDemoMode: widget.source == DataSourceMode.demo,
+              ),
+            );
+          },
+        ),
       ),
     );
   }

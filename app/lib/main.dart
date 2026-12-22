@@ -89,9 +89,6 @@ class _FogExplorerAppState extends State<FogExplorerApp> {
       title: '안개 탐험 지도',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.dark,
-      builder: (context, child) {
-        return FoldConstrainedLayout(child: child ?? const SizedBox.shrink());
-      },
       home: _onboardingCompleted
           ? FogExplorerHomeShell(
               dependencies: widget.dependencies,
@@ -713,353 +710,388 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
             ),
           ),
 
-          // C파트 검증용 도보 1칸 해금 트리거 필 (지도 중앙을 가리지 않도록 좌하단 배치)
-          Positioned(
-            left: 16,
-            bottom: 224,
-            child: Material(
-              color: AppColors.ink.withValues(alpha: 0.92),
-              borderRadius: BorderRadius.circular(AppRadius.pill),
-              child: InkWell(
-                onTap: _simulateWalkUnlock,
-                borderRadius: BorderRadius.circular(AppRadius.pill),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(AppRadius.pill),
-                    border: Border.all(color: AppColors.edge),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(AppIcons.walk, size: 15, color: AppColors.lime),
-                      SizedBox(width: 6),
-                      Text(
-                        '성수2가3동 도보 칸 1개 해금 테스트',
-                        style: TextStyle(
-                          color: AppColors.paper,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
+          // 2~4) 오버레이(해금 테스트 필, 상단 HUD, 우측 버튼, 하단 독)만 480dp 가운데 정렬
+          //      배경색·테두리가 없는 overlay 생성자를 써서 지도 터치를 막지 않는다.
+          Positioned.fill(
+            child: FoldConstrainedLayout.overlay(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // C파트 검증용 도보 1칸 해금 트리거 필 (지도 중앙을 가리지 않도록 좌하단 배치)
+                  Positioned(
+                    left: 16,
+                    bottom: 224,
+                    child: Material(
+                      color: AppColors.ink.withValues(alpha: 0.92),
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
+                      child: InkWell(
+                        onTap: _simulateWalkUnlock,
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(AppRadius.pill),
+                            border: Border.all(color: AppColors.edge),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                AppIcons.walk,
+                                size: 15,
+                                color: AppColors.lime,
+                              ),
+                              SizedBox(width: 6),
+                              Text(
+                                '성수2가3동 도보 칸 1개 해금 테스트',
+                                style: TextStyle(
+                                  color: AppColors.paper,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-
-          // 2) 상단 플로팅 정복률 HUD 카드 (좌우 16pt 여백, rx 23)
-          Positioned(
-            top: 0,
-            left: 16,
-            right: 16,
-            child: SafeArea(
-              bottom: false,
-              child: Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    CurrentDongConquestBanner(
-                      progress: _currentDongProgress,
-                      visitedSigunguCount: _visitedSigunguCount,
-                      isDemoMode: isDemo,
-                      onTap: _openRegions,
                     ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        if (_isExploring)
-                          IgnorePointer(
-                            child: Builder(
-                              builder: (BuildContext context) {
-                                final MotionMode? mode = _activeMotionMode;
-                                final int pendingCount =
-                                    _activePendingPoints.length;
-                                final (String label, Color color) badge =
-                                    mode == null
-                                    ? ('위치 확인 중', AppColors.amber)
-                                    : switch (mode) {
-                                        MotionMode.vehicle => (
-                                          '차량 이동 · 잠금',
-                                          AppColors.aqua,
-                                        ),
-                                        MotionMode.still => (
-                                          '정지',
-                                          AppColors.muted,
-                                        ),
-                                        MotionMode.walking
-                                            when pendingCount > 0 =>
-                                          (
-                                            '해금 확인 중 ($pendingCount칸)',
-                                            AppColors.amber,
+                  ),
+
+                  // 2) 상단 플로팅 정복률 HUD 카드 (좌우 16pt 여백, rx 23)
+                  Positioned(
+                    top: 0,
+                    left: 16,
+                    right: 16,
+                    child: SafeArea(
+                      bottom: false,
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            CurrentDongConquestBanner(
+                              progress: _currentDongProgress,
+                              visitedSigunguCount: _visitedSigunguCount,
+                              isDemoMode: isDemo,
+                              onTap: _openRegions,
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                if (_isExploring)
+                                  IgnorePointer(
+                                    child: Builder(
+                                      builder: (BuildContext context) {
+                                        final MotionMode? mode =
+                                            _activeMotionMode;
+                                        final int pendingCount =
+                                            _activePendingPoints.length;
+                                        final (String label, Color color)
+                                        badge = mode == null
+                                            ? ('위치 확인 중', AppColors.amber)
+                                            : switch (mode) {
+                                                MotionMode.vehicle => (
+                                                  '차량 이동 · 잠금',
+                                                  AppColors.aqua,
+                                                ),
+                                                MotionMode.still => (
+                                                  '정지',
+                                                  AppColors.muted,
+                                                ),
+                                                MotionMode.walking
+                                                    when pendingCount > 0 =>
+                                                  (
+                                                    '해금 확인 중 ($pendingCount칸)',
+                                                    AppColors.amber,
+                                                  ),
+                                                MotionMode.walking => (
+                                                  '도보 탐험 중',
+                                                  AppColors.lime,
+                                                ),
+                                                MotionMode.unknown => (
+                                                  '위치 확인 중',
+                                                  AppColors.amber,
+                                                ),
+                                              };
+                                        return Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 12,
+                                            vertical: 5,
                                           ),
-                                        MotionMode.walking => (
-                                          '도보 탐험 중',
-                                          AppColors.lime,
-                                        ),
-                                        MotionMode.unknown => (
-                                          '위치 확인 중',
-                                          AppColors.amber,
-                                        ),
-                                      };
-                                return Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 5,
+                                          decoration: BoxDecoration(
+                                            color: AppColors.ink.withValues(
+                                              alpha: 0.92,
+                                            ),
+                                            borderRadius: BorderRadius.circular(
+                                              AppRadius.pill,
+                                            ),
+                                            border: Border.all(
+                                              color: badge.$2.withValues(
+                                                alpha: 0.7,
+                                              ),
+                                            ),
+                                          ),
+                                          child: Text(
+                                            badge.$1,
+                                            style: TextStyle(
+                                              color: badge.$2,
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                    ),
                                   ),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.ink.withValues(
-                                      alpha: 0.92,
-                                    ),
-                                    borderRadius: BorderRadius.circular(
-                                      AppRadius.pill,
-                                    ),
-                                    border: Border.all(
-                                      color: badge.$2.withValues(alpha: 0.7),
+                                const Spacer(),
+                                if (isDemo) ...[
+                                  _FloatingMiniChip(
+                                    label: 'DEMO 초기화',
+                                    color: AppColors.amber,
+                                    onTap: _resetDemoData,
+                                  ),
+                                  const SizedBox(width: 6),
+                                ],
+                                _FloatingMiniChip(
+                                  label: isDemo ? 'DEMO' : 'REAL',
+                                  color: isDemo
+                                      ? AppColors.amber
+                                      : AppColors.lime,
+                                  onTap: () => _toggleSourceMode(
+                                    isDemo
+                                        ? DataSourceMode.real
+                                        : DataSourceMode.demo,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (NaverMapBootstrap.isInitialized &&
+                                (kDebugMode || isDemoBuild)) ...[
+                              const SizedBox(height: 6),
+                              FogDebugHudBar(controller: _fogMapController),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // 3) 우측 원형 버튼 2종 (48×48, rx 24, ink / edge 1px)
+                  Positioned(
+                    right: 16,
+                    bottom: 214,
+                    child: Column(
+                      children: [
+                        _MapCircleButton(
+                          tooltip: '나침반(북쪽 정렬)',
+                          onTap: () {
+                            _fogMapController.resetNorth();
+                            _refreshConquestHud();
+                          },
+                          child: const Icon(
+                            Icons.explore_rounded,
+                            color: AppColors.red,
+                            size: 22,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        _MapCircleButton(
+                          tooltip: '내 위치',
+                          onTap: _moveToMyLocation,
+                          child: const Icon(
+                            AppIcons.gps,
+                            color: AppColors.lime,
+                            size: 20,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  // 4) 하단 컨트롤 독 (358×176, rx 25, ink / edge 1px)
+                  Positioned(
+                    left: 16,
+                    right: 16,
+                    bottom: 14,
+                    child: SafeArea(
+                      top: false,
+                      child: Container(
+                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                        decoration: BoxDecoration(
+                          color: AppColors.ink,
+                          borderRadius: BorderRadius.circular(AppRadius.xl),
+                          border: Border.all(color: AppColors.edge, width: 1),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (!_isExploring) ...[
+                              // 와이어프레임 `04 지도 · 시작 전 (#ready)`
+                              const Text(
+                                '탐험을 시작할까요?',
+                                style: TextStyle(
+                                  color: AppColors.paper,
+                                  fontSize: 21,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              const Text(
+                                '탐험을 시작하면 걸음과 위치를 확인해요.',
+                                style: TextStyle(
+                                  color: AppColors.muted,
+                                  fontSize: 15,
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                              FilledButton(
+                                onPressed: _startExploration,
+                                child: const Text('탐험 ON'),
+                              ),
+                            ] else ...[
+                              // 와이어프레임 `01 지도 · 팀 명세 (#map)`
+                              Row(
+                                children: [
+                                  Container(
+                                    width: 10,
+                                    height: 10,
+                                    decoration: BoxDecoration(
+                                      color:
+                                          _activeMotionMode ==
+                                              MotionMode.vehicle
+                                          ? AppColors.aqua
+                                          : AppColors.lime,
+                                      shape: BoxShape.circle,
                                     ),
                                   ),
-                                  child: Text(
-                                    badge.$1,
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    _activeMotionMode == MotionMode.vehicle
+                                        ? '차량 이동 (잠금)'
+                                        : '도보 기록 중',
                                     style: TextStyle(
-                                      color: badge.$2,
-                                      fontSize: 12,
+                                      color:
+                                          _activeMotionMode ==
+                                              MotionMode.vehicle
+                                          ? AppColors.aqua
+                                          : AppColors.lime,
+                                      fontSize: 15,
                                       fontWeight: FontWeight.w700,
                                     ),
                                   ),
-                                );
-                              },
+                                  const Spacer(),
+                                  StreamBuilder<int>(
+                                    stream: widget.dependencies.cellRepository
+                                        .watchUnlockedCount(_sourceMode),
+                                    builder: (context, snap) => Text(
+                                      '해금 ${snap.data ?? 0}칸',
+                                      style: const TextStyle(
+                                        color: AppColors.paper,
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (isDemo && _demoRunner != null) ...[
+                                const SizedBox(height: 10),
+                                _DemoPlaybackBar(
+                                  runner: _demoRunner!,
+                                  followCamera: _followDemoCamera,
+                                  onTogglePause: () {
+                                    if (_demoRunner!.isPaused) {
+                                      _demoRunner!.resume();
+                                    } else {
+                                      _demoRunner!.pause();
+                                    }
+                                  },
+                                  onCycleSpeed: _cycleDemoSpeed,
+                                  onToggleFollowCamera: () {
+                                    setState(
+                                      () => _followDemoCamera =
+                                          !_followDemoCamera,
+                                    );
+                                  },
+                                ),
+                              ],
+                              const SizedBox(height: 14),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    flex: 2,
+                                    child: FilledButton(
+                                      onPressed: _stopExploration,
+                                      child: const Text('탐험 OFF'),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    flex: 1,
+                                    child: OutlinedButton(
+                                      onPressed: () => _openPinEditor(
+                                        method: PinPickMethod.myLocation,
+                                      ),
+                                      style: OutlinedButton.styleFrom(
+                                        backgroundColor: AppColors.raised,
+                                        side: BorderSide.none,
+                                      ),
+                                      child: const Text('＋ 핀'),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                            const SizedBox(height: 12),
+                            // 하단 3탭 텍스트 바 (와이어프레임 01)
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _DockTextTab(
+                                    label: '다이어리',
+                                    onTap: () => _openDiary(initialTabIndex: 0),
+                                  ),
+                                ),
+                                Expanded(
+                                  child: _DockTextTab(
+                                    label: '지역 정복률',
+                                    onTap: _openRegions,
+                                  ),
+                                ),
+                                Expanded(
+                                  child: ValueListenableBuilder<bool>(
+                                    valueListenable: widget
+                                        .dependencies
+                                        .backupService
+                                        .needsBackup,
+                                    builder: (_, needsBackup, _) =>
+                                        _DockTextTab(
+                                          label: '계정·백업',
+                                          badgeLabel: needsBackup
+                                              ? '백업 필요'
+                                              : null,
+                                          onTap: _openAccount,
+                                        ),
+                                  ),
+                                ),
+                                Expanded(
+                                  child: _DockTextTab(
+                                    label: '권한·설정',
+                                    onTap: _openPermissionsAndPoc,
+                                  ),
+                                ),
+                              ],
                             ),
-                          ),
-                        const Spacer(),
-                        if (isDemo) ...[
-                          _FloatingMiniChip(
-                            label: 'DEMO 초기화',
-                            color: AppColors.amber,
-                            onTap: _resetDemoData,
-                          ),
-                          const SizedBox(width: 6),
-                        ],
-                        _FloatingMiniChip(
-                          label: isDemo ? 'DEMO' : 'REAL',
-                          color: isDemo ? AppColors.amber : AppColors.lime,
-                          onTap: () => _toggleSourceMode(
-                            isDemo ? DataSourceMode.real : DataSourceMode.demo,
-                          ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
-                    if (NaverMapBootstrap.isInitialized &&
-                        (kDebugMode || isDemoBuild)) ...[
-                      const SizedBox(height: 6),
-                      FogDebugHudBar(controller: _fogMapController),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-
-          // 3) 우측 원형 버튼 2종 (48×48, rx 24, ink / edge 1px)
-          Positioned(
-            right: 16,
-            bottom: 214,
-            child: Column(
-              children: [
-                _MapCircleButton(
-                  tooltip: '나침반(북쪽 정렬)',
-                  onTap: () {
-                    _fogMapController.resetNorth();
-                    _refreshConquestHud();
-                  },
-                  child: const Icon(
-                    Icons.explore_rounded,
-                    color: AppColors.red,
-                    size: 22,
                   ),
-                ),
-                const SizedBox(height: 8),
-                _MapCircleButton(
-                  tooltip: '내 위치',
-                  onTap: _moveToMyLocation,
-                  child: const Icon(
-                    AppIcons.gps,
-                    color: AppColors.lime,
-                    size: 20,
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          // 4) 하단 컨트롤 독 (358×176, rx 25, ink / edge 1px)
-          Positioned(
-            left: 16,
-            right: 16,
-            bottom: 14,
-            child: SafeArea(
-              top: false,
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-                decoration: BoxDecoration(
-                  color: AppColors.ink,
-                  borderRadius: BorderRadius.circular(AppRadius.xl),
-                  border: Border.all(color: AppColors.edge, width: 1),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (!_isExploring) ...[
-                      // 와이어프레임 `04 지도 · 시작 전 (#ready)`
-                      const Text(
-                        '탐험을 시작할까요?',
-                        style: TextStyle(
-                          color: AppColors.paper,
-                          fontSize: 21,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      const Text(
-                        '탐험을 시작하면 걸음과 위치를 확인해요.',
-                        style: TextStyle(color: AppColors.muted, fontSize: 15),
-                      ),
-                      const SizedBox(height: 14),
-                      FilledButton(
-                        onPressed: _startExploration,
-                        child: const Text('탐험 ON'),
-                      ),
-                    ] else ...[
-                      // 와이어프레임 `01 지도 · 팀 명세 (#map)`
-                      Row(
-                        children: [
-                          Container(
-                            width: 10,
-                            height: 10,
-                            decoration: BoxDecoration(
-                              color: _activeMotionMode == MotionMode.vehicle
-                                  ? AppColors.aqua
-                                  : AppColors.lime,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            _activeMotionMode == MotionMode.vehicle
-                                ? '차량 이동 (잠금)'
-                                : '도보 기록 중',
-                            style: TextStyle(
-                              color: _activeMotionMode == MotionMode.vehicle
-                                  ? AppColors.aqua
-                                  : AppColors.lime,
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const Spacer(),
-                          StreamBuilder<int>(
-                            stream: widget.dependencies.cellRepository
-                                .watchUnlockedCount(_sourceMode),
-                            builder: (context, snap) => Text(
-                              '해금 ${snap.data ?? 0}칸',
-                              style: const TextStyle(
-                                color: AppColors.paper,
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (isDemo && _demoRunner != null) ...[
-                        const SizedBox(height: 10),
-                        _DemoPlaybackBar(
-                          runner: _demoRunner!,
-                          followCamera: _followDemoCamera,
-                          onTogglePause: () {
-                            if (_demoRunner!.isPaused) {
-                              _demoRunner!.resume();
-                            } else {
-                              _demoRunner!.pause();
-                            }
-                          },
-                          onCycleSpeed: _cycleDemoSpeed,
-                          onToggleFollowCamera: () {
-                            setState(
-                              () => _followDemoCamera = !_followDemoCamera,
-                            );
-                          },
-                        ),
-                      ],
-                      const SizedBox(height: 14),
-                      Row(
-                        children: [
-                          Expanded(
-                            flex: 2,
-                            child: FilledButton(
-                              onPressed: _stopExploration,
-                              child: const Text('탐험 OFF'),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            flex: 1,
-                            child: OutlinedButton(
-                              onPressed: () => _openPinEditor(
-                                method: PinPickMethod.myLocation,
-                              ),
-                              style: OutlinedButton.styleFrom(
-                                backgroundColor: AppColors.raised,
-                                side: BorderSide.none,
-                              ),
-                              child: const Text('＋ 핀'),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                    const SizedBox(height: 12),
-                    // 하단 3탭 텍스트 바 (와이어프레임 01)
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _DockTextTab(
-                            label: '다이어리',
-                            onTap: () => _openDiary(initialTabIndex: 0),
-                          ),
-                        ),
-                        Expanded(
-                          child: _DockTextTab(
-                            label: '지역 정복률',
-                            onTap: _openRegions,
-                          ),
-                        ),
-                        Expanded(
-                          child: ValueListenableBuilder<bool>(
-                            valueListenable:
-                                widget.dependencies.backupService.needsBackup,
-                            builder: (_, needsBackup, _) => _DockTextTab(
-                              label: '계정·백업',
-                              badgeLabel: needsBackup ? '백업 필요' : null,
-                              onTap: _openAccount,
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          child: _DockTextTab(
-                            label: '권한·설정',
-                            onTap: _openPermissionsAndPoc,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+                ],
               ),
             ),
           ),
@@ -1194,9 +1226,11 @@ class _PermissionsAndPocScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: AppColors.ink,
       appBar: AppBar(title: const Text('권한 · 설정'), centerTitle: true),
-      body: PermissionOnboardingHub(
-        onboardingService: dependencies.onboardingService,
-        onReplayIntroRequested: onReplayOnboarding,
+      body: FoldConstrainedLayout(
+        child: PermissionOnboardingHub(
+          onboardingService: dependencies.onboardingService,
+          onReplayIntroRequested: onReplayOnboarding,
+        ),
       ),
     );
   }
