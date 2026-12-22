@@ -15,6 +15,9 @@ final class H3CellIndex implements CellHierarchyResolver, CellIndex {
 
   final H3 _h3;
 
+  /// 안개 렌더러(`H3FogCellGeometry`)가 이미 로드된 H3 네이티브 인스턴스를 재사용할 수 있게 노출한다.
+  H3 get h3 => _h3;
+
   @override
   int cellAt(double lat, double lng, int res) {
     return _h3.geoToCell(GeoCoord(lat: lat, lon: lng), res).toInt();

@@ -80,11 +80,11 @@ final class RouteViewport {
 List<List<FogGeoPoint>> cellRings(List<LatLng> newCells) {
   const FogCellGeometry geometry = HexFogCellGeometry();
   return <List<FogGeoPoint>>[
-    for (final FogHexCoord hex in <FogHexCoord>{
+    for (final int cellId in <int>{
       for (final LatLng c in newCells)
-        geometry.hexCoordAt(c.lat, c.lng, resolution: 10),
+        geometry.cellAt(c.lat, c.lng, resolution: 10),
     })
-      geometry.hexRingCcw(hex, resolution: 10),
+      geometry.cellRingCcw(cellId, resolution: 10),
   ];
 }
 

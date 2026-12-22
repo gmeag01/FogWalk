@@ -15,7 +15,7 @@ abstract final class FogDevPreview {
 
   /// 성수·서울숲 일대 도넛 빈틈 + 내부 해금 섬을 포함한 약 190칸 해금 좌표 목록.
   static List<FogGeoPoint> sampleUnlockedPoints({
-    FogCellGeometry geometry = _defaultGeometry,
+    HexFogCellGeometry geometry = _defaultGeometry,
   }) {
     final List<FogGeoPoint> points = <FogGeoPoint>[];
     const int radius = 8;
@@ -48,7 +48,7 @@ abstract final class FogDevPreview {
 
   /// 해금 덩어리 바깥을 스쳐 지나가는 차량/자전거 구간 중심 좌표 목록.
   static List<FogGeoPoint> samplePassedPoints({
-    FogCellGeometry geometry = _defaultGeometry,
+    HexFogCellGeometry geometry = _defaultGeometry,
   }) {
     const List<FogHexCoord> coords = <FogHexCoord>[
       FogHexCoord(-9, 1),
@@ -71,7 +71,7 @@ abstract final class FogDevPreview {
 
   /// 해금 덩어리 경계 바깥의 보류 칸("해금 확인 중") 좌표 목록.
   static Set<({double lat, double lng})> samplePendingPoints({
-    FogCellGeometry geometry = _defaultGeometry,
+    HexFogCellGeometry geometry = _defaultGeometry,
   }) {
     final FogGeoPoint a = geometry.hexCenter(
       const FogHexCoord(0, -9),
