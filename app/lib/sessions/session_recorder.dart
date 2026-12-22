@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 import '../conquest/conquest_asset_db.dart';
 import '../data/database/app_database.dart';
 import '../data/models/data_source_mode.dart';
+import '../data/repositories/cell_repository.dart';
 import '../data/repositories/session_repository.dart';
 import '../unlock/model.dart';
 
@@ -92,6 +93,9 @@ class SessionRecorder {
           )
           .getSingle();
 
+      final Map<String, int> unlockedByDong = await CellRepository(_db)
+          .countReachableUnlockedByDong(_source);
+
       final WalkProgress? p = _progress;
       await _db.transaction(() async {
         await _sessions.upsertSession(
@@ -103,7 +107,7 @@ class SessionRecorder {
           walkDurationS: ((p?.durationMs ?? 0) / 1000).round(),
           steps: p?.steps ?? 0,
           newCells: newCells.length,
-          dongGains: _dongGains(newCells),
+          dongGains: _dongGains(newCells, unlockedByDong),
           pinCount: pinCount,
         );
         await _sessions.saveSessionRoute(
@@ -120,7 +124,12 @@ class SessionRecorder {
   }
 
   /// 행정동 코드 → 이번 탐험에서 늘어난 정복률(퍼센트포인트, 소수 첫째 자리).
-  Map<String, double> _dongGains(List<VisitedCell> cells) {
+  ///
+  /// 정복률 화면처럼 100%에서 막아야 증가폭이 화면의 앞뒤 차이와 맞는다.
+  Map<String, double> _dongGains(
+    List<VisitedCell> cells,
+    Map<String, int> unlockedByDong,
+  ) {
     final Map<String, int> counts = <String, int>{};
     for (final VisitedCell c in cells) {
       final String? dong = c.dongCode;
@@ -129,7 +138,11 @@ class SessionRecorder {
     final Map<String, double> gains = <String, double>{};
     for (final MapEntry(:key, :value) in counts.entries) {
       final int total = _assetDb.getDong(key)?.reachableCells ?? 0;
-      if (total > 0) gains[key] = (value * 1000 / total).round() / 10;
+      if (total <= 0) continue;
+      final int after = unlockedByDong[key] ?? value;
+      final int gained =
+          math.min(after, total) - math.min(after - value, total);
+      gains[key] = (gained * 1000 / total).round() / 10;
     }
     return gains;
   }
