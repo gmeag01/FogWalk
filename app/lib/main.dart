@@ -168,6 +168,8 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
   }
 
   Future<void> _toggleSourceMode(DataSourceMode nextMode) async {
+    // 기록은 시작할 때의 모드로 저장하므로 탐험 중에는 바꾸지 않는다
+    if (_isExploring) return;
     await widget.dependencies.settingsRepository.setDemoModeEnabled(
       nextMode == DataSourceMode.demo,
     );
@@ -226,10 +228,20 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
 
   /// 와이어프레임 `01 (#map)` -> `[탐험 OFF]`: 기록 저장 후 `06 (#summary)`로 이동.
   Future<void> _stopExploration() async {
-    final String? sessionId = await widget.dependencies.sessionRecorder.finish(
-      endedAtMs: DateTime.now().millisecondsSinceEpoch,
-    );
-    if (!mounted || sessionId == null) return;
+    final String? savedId;
+    try {
+      savedId = await widget.dependencies.sessionRecorder.finish(
+        endedAtMs: DateTime.now().millisecondsSinceEpoch,
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('탐험 기록을 저장하지 못했습니다. 탐험 OFF를 다시 눌러 주세요.')),
+      );
+      return;
+    }
+    if (!mounted || savedId == null) return;
+    final String sessionId = savedId;
     setState(() {
       _isExploring = false;
       _sessionNewCells = 0;

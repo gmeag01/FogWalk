@@ -117,7 +117,7 @@ class _SummaryBody extends StatelessWidget {
                     TextSpan(
                       text: formatDate(s.startedAt),
                       children: [
-                        if (gain != null) ...[
+                        if (gain != null && gain > 0) ...[
                           const TextSpan(text: ' · 정복률 '),
                           TextSpan(
                             text: '+${gain.toStringAsFixed(1)}%p',
@@ -179,7 +179,7 @@ class _SummaryBody extends StatelessWidget {
     final int cells = summary.session.newCells;
     final String? dong = summary.dongName;
     if (cells == 0) return dong == null ? '탐험을 마쳤어요' : '$dong을 걸었어요';
-    return dong == null ? '$cells칸을 열었어요' : '$dong에서 $cells칸을 열었어요';
+    return <String>[?summary.place, '$cells칸을 열었어요'].join(' ');
   }
 }
 

@@ -2,12 +2,26 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:app/app_dependencies.dart';
+import 'package:app/data/models/data_source_mode.dart';
 import 'package:app/main.dart';
 import 'package:app/onboarding/onboarding_models.dart';
 import 'package:app/onboarding/permission_channel.dart';
+import 'package:app/sessions/session_summary.dart';
+import 'package:app/sessions/widgets/session_summary_screen.dart';
+import 'package:app/sessions/widgets/share_card_screen.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+AppDependencies _deps() => AppDependencies.inMemory(
+  permissionBridge: FakePermissionBridge(
+    initialStates: <AppPermissionKind, PermissionGrantState>{
+      for (final AppPermissionKind k in AppPermissionKind.values)
+        k: PermissionGrantState.granted,
+    },
+    ignoringBatteryOptimizations: true,
+  ),
+);
 
 void main() {
   testWidgets('탐험 OFF → 요약 → 공유 카드 두 비율 → 다이어리에서 다시 열기', (
@@ -36,15 +50,7 @@ void main() {
       },
     );
 
-    final AppDependencies deps = AppDependencies.inMemory(
-      permissionBridge: FakePermissionBridge(
-        initialStates: <AppPermissionKind, PermissionGrantState>{
-          for (final AppPermissionKind k in AppPermissionKind.values)
-            k: PermissionGrantState.granted,
-        },
-        ignoringBatteryOptimizations: true,
-      ),
-    );
+    final AppDependencies deps = _deps();
     await tester.pumpWidget(FogExplorerApp(dependencies: deps));
     await tester.pumpAndSettle();
 
@@ -105,6 +111,118 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('성수2가3동에서 4칸을 열었어요'), findsOneWidget);
     expect(find.text('기록 보러 가기'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(Duration.zero);
+    await deps.dispose();
+  });
+
+  testWidgets('여러 동을 걸으면 칸 수를 한 동의 것으로 쓰지 않고 0.0%p는 숨긴다', (
+    WidgetTester tester,
+  ) async {
+    final AppDependencies deps = _deps();
+    for (final (int id, String dong) in <(int, String)>[
+      (1, '1120069000'),
+      (2, '1120069000'),
+      (3, '1168064000'),
+    ]) {
+      await deps.cellRepository.recordUnlockedCell(
+        cellId: id,
+        firstAtMs: id * 1000,
+        source: DataSourceMode.real,
+        centerLat: 37.5446,
+        centerLng: 127.0557,
+        dongCode: dong,
+      );
+    }
+    await deps.sessionRepository.upsertSession(
+      id: 'two',
+      source: DataSourceMode.real,
+      startedAtMs: 1000,
+      endedAtMs: 3000,
+      walkDistanceM: 1200,
+      newCells: 3,
+      dongGains: const <String, double>{'1120069000': 20, '1168064000': 5},
+    );
+    await deps.sessionRepository.upsertSession(
+      id: 'tiny',
+      source: DataSourceMode.real,
+      startedAtMs: 1000,
+      endedAtMs: 1000,
+      newCells: 1,
+      dongGains: const <String, double>{'1120069000': 0},
+    );
+
+    Future<void> open(String id) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SessionSummaryScreen(
+            key: ValueKey<String>(id),
+            sessionId: id,
+            sessionRepository: deps.sessionRepository,
+            conquestAssetDb: deps.conquestAssetDb,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await open('two');
+    expect(find.text('성수2가3동 등에서 3칸을 열었어요'), findsOneWidget);
+    expect(find.textContaining('+20.0%p'), findsOneWidget);
+    final SessionSummary? summary = await SessionSummary.load(
+      'two',
+      sessions: deps.sessionRepository,
+      assetDb: deps.conquestAssetDb,
+    );
+    expect(
+      shareText(summary!),
+      '성수2가3동 등에서 1.20 km를 걷고 안개 3칸을 걷어 냈어요. #FogWalk',
+    );
+
+    await open('tiny');
+    expect(find.text('성수2가3동에서 1칸을 열었어요'), findsOneWidget);
+    expect(find.textContaining('%p'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(Duration.zero);
+    await deps.dispose();
+  });
+
+  testWidgets('탐험 중에는 모드가 바뀌지 않고, 저장에 실패하면 다시 끌 수 있다', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final AppDependencies deps = _deps();
+    await tester.pumpWidget(FogExplorerApp(dependencies: deps));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('탐험 ON'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('REAL'));
+    await tester.pumpAndSettle();
+    expect(find.text('REAL'), findsOneWidget);
+    await tester.tap(find.text('성수2가3동 도보 칸 1개 해금 테스트'));
+    await tester.pumpAndSettle();
+
+    await deps.database.customStatement(
+      'CREATE TRIGGER fail BEFORE INSERT ON exploration_session '
+      "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+    );
+    await tester.tap(find.text('탐험 OFF'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('저장하지 못했습니다'), findsOneWidget);
+
+    await deps.database.customStatement('DROP TRIGGER fail');
+    ScaffoldMessenger.of(tester.element(find.text('탐험 OFF')))
+        .removeCurrentSnackBar();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('탐험 OFF'));
+    await tester.pumpAndSettle();
+    expect(find.text('성수2가3동에서 1칸을 열었어요'), findsOneWidget);
+    expect(find.text('0.14 km'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);

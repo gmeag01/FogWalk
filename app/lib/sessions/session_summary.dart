@@ -1,4 +1,5 @@
 import '../conquest/conquest_asset_db.dart';
+import '../conquest/conquest_models.dart';
 import '../data/database/app_database.dart';
 import '../data/repositories/session_repository.dart';
 import '../unlock/geo.dart';
@@ -12,6 +13,7 @@ final class SessionSummary {
     required this.newCells,
     this.dongName,
     this.dongGain,
+    this.cellsInOtherDongs = false,
   });
 
   final ExplorationSession session;
@@ -23,6 +25,13 @@ final class SessionSummary {
   /// 대표 행정동 이름과 그 동의 정복률 증가폭(퍼센트포인트).
   final String? dongName;
   final double? dongGain;
+
+  /// 대표 행정동 밖에서도 새 칸을 열었는지.
+  final bool cellsInOtherDongs;
+
+  /// "교동에서", 여러 동이면 "교동 등에서". 새 칸 수는 전체 합계라 한 동의 것으로 쓰지 않는다.
+  String? get place =>
+      dongName == null ? null : '$dongName${cellsInOtherDongs ? ' 등' : ''}에서';
 
   static Future<SessionSummary?> load(
     String sessionId, {
@@ -42,18 +51,22 @@ final class SessionSummary {
     final MapEntry<String, double>? top = topDongGain(s);
     // 새로 연 칸이 없는 탐험은 경로 가운데 지점의 동을 대표로 쓴다
     final LatLng? middle = route.isEmpty ? null : route[route.length ~/ 2];
+    final DongInfo? dong = top != null
+        ? assetDb.getDong(top.key)
+        : middle == null
+        ? null
+        : assetDb.findDongForPoint(lat: middle.lat, lng: middle.lng);
     return SessionSummary(
       session: s,
       route: route,
       newCells: <LatLng>[
         for (final VisitedCell c in cells) (lat: c.centerLat, lng: c.centerLng),
       ],
-      dongName: top != null
-          ? assetDb.getDong(top.key)?.name
-          : middle == null
-          ? null
-          : assetDb.findDongForPoint(lat: middle.lat, lng: middle.lng)?.name,
+      dongName: dong?.name,
       dongGain: top?.value,
+      cellsInOtherDongs: cells.any(
+        (VisitedCell c) => c.dongCode != dong?.dongCode,
+      ),
     );
   }
 }

@@ -135,7 +135,7 @@ class _ShareCardScreenState extends State<ShareCardScreen> {
 /// SES-6: 이미지와 함께 보내는 짧은 문구.
 String shareText(SessionSummary summary) {
   final ExplorationSession s = summary.session;
-  final String where = summary.dongName == null ? '' : '${summary.dongName}에서 ';
+  final String where = summary.place == null ? '' : '${summary.place} ';
   final String km = formatKm(s.walkDistanceM);
   return s.newCells == 0
       ? '$where$km를 걸었어요. #FogWalk'
