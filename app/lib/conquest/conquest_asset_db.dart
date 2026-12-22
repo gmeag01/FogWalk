@@ -21,6 +21,8 @@ class ConquestAssetDb {
   ConquestAssetDb._(this._db, this._cellResolver);
 
   static const String defaultAssetPath = 'assets/conquest/conquest.db';
+  static const String defaultVersionAssetPath =
+      'assets/conquest/conquest.version';
   static const int candidateParentRes = 7;
   static const int minExcludedParentRes = 5;
   static const int maxExcludedParentRes = 10;
@@ -38,35 +40,73 @@ class ConquestAssetDb {
     return ConquestAssetDb._(database, cellResolver);
   }
 
+  /// 디스크 경로의 읽기 전용 SQLite 파일(`conquest.db`)을 직접 연다.
+  static ConquestAssetDb openFromFile({
+    required String filePath,
+    required CellHierarchyResolver cellResolver,
+  }) {
+    final sqlite.Database db = sqlite.sqlite3.open(
+      filePath,
+      mode: sqlite.OpenMode.readOnly,
+    );
+    return ConquestAssetDb._(db, cellResolver);
+  }
+
   /// 앱 에셋(`assets/conquest/conquest.db`)을 앱 내부 저장소로 복사한 뒤 읽기 전용으로 연다.
   ///
-  /// D 파트의 전국 `conquest.db` 에셋이 아직 번들되지 않은 개발 단계에서는
-  /// `null`을 반환할 수 있도록 `openFromAssetIfPresent`를 사용한다.
+  /// `conquest.version`이 로컬 캐시 버전과 일치하면 53MB 에셋을 다시 읽지 않고
+  /// 기존 복사본을 즉시 열어 앱 초기 구동 지연을 방지한다.
   static Future<ConquestAssetDb> openFromAsset({
     required CellHierarchyResolver cellResolver,
     String assetPath = defaultAssetPath,
+    String versionAssetPath = defaultVersionAssetPath,
     String localFileName = 'conquest.db',
   }) async {
+    final Directory supportDir = await getApplicationSupportDirectory();
+    final File targetFile = File(p.join(supportDir.path, localFileName));
+    final File versionFile = File('${targetFile.path}.version');
+
+    String? bundledVersion;
+    try {
+      bundledVersion = (await rootBundle.loadString(versionAssetPath)).trim();
+    } catch (_) {
+      bundledVersion = null;
+    }
+
+    final bool targetExists =
+        await targetFile.exists() && await targetFile.length() > 0;
+    if (targetExists && bundledVersion != null && await versionFile.exists()) {
+      final String cachedVersion = (await versionFile.readAsString()).trim();
+      if (cachedVersion == bundledVersion) {
+        return openFromFile(
+          filePath: targetFile.path,
+          cellResolver: cellResolver,
+        );
+      }
+    }
+
     final ByteData data = await rootBundle.load(assetPath);
     final Uint8List assetBytes = data.buffer.asUint8List(
       data.offsetInBytes,
       data.lengthInBytes,
     );
 
-    final Directory supportDir = await getApplicationSupportDirectory();
-    final File targetFile = File(p.join(supportDir.path, localFileName));
-
-    if (!await targetFile.exists() ||
+    if (!targetExists ||
+        bundledVersion != null ||
         await targetFile.length() != assetBytes.length) {
       await targetFile.parent.create(recursive: true);
-      await targetFile.writeAsBytes(assetBytes, flush: true);
+      final File tempFile = File('${targetFile.path}.tmp');
+      await tempFile.writeAsBytes(assetBytes, flush: true);
+      if (await targetFile.exists()) {
+        await targetFile.delete();
+      }
+      await tempFile.rename(targetFile.path);
+      if (bundledVersion != null) {
+        await versionFile.writeAsString(bundledVersion, flush: true);
+      }
     }
 
-    final sqlite.Database db = sqlite.sqlite3.open(
-      targetFile.path,
-      mode: sqlite.OpenMode.readOnly,
-    );
-    return ConquestAssetDb._(db, cellResolver);
+    return openFromFile(filePath: targetFile.path, cellResolver: cellResolver);
   }
 
   /// 에셋이 있으면 열고, 아직 없으면 로컬 검증용 샘플 인메모리 DB를 열어 반환한다.
