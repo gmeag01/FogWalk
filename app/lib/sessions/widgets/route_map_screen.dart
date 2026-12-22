@@ -2,6 +2,7 @@ import 'package:flutter_naver_map/flutter_naver_map.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../fog/fog_models.dart';
+import '../../fog/map_symbols.dart';
 import '../../fog/naver_map_bootstrap.dart';
 import '../../theme/app_tokens.dart';
 import '../session_recorder.dart';
@@ -14,10 +15,12 @@ class RouteMapScreen extends StatefulWidget {
     super.key,
     required this.route,
     required this.newCells,
+    this.pins = const <LatLng>[],
   });
 
   final List<LatLng> route;
   final List<LatLng> newCells;
+  final List<LatLng> pins;
 
   @override
   State<RouteMapScreen> createState() => _RouteMapScreenState();
@@ -57,9 +60,27 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
             outlineWidth: 2,
           ),
         if (line.isNotEmpty) ...<NAddableOverlay>[
-          await _endMarker('start', line.first, RouteMapColors.outline),
-          await _endMarker('end', line.last, RouteMapColors.route),
+          await _endMarker(
+            'start',
+            line.first,
+            fill: RouteMapColors.outline,
+            ring: RouteMapColors.start,
+          ),
+          await _endMarker(
+            'end',
+            line.last,
+            fill: RouteMapColors.route,
+            ring: RouteMapColors.outline,
+          ),
         ],
+        for (final (int i, LatLng p) in widget.pins.indexed)
+          NMarker(
+            id: 'pin_$i',
+            position: NLatLng(p.lat, p.lng),
+            icon: await MapSymbols.pinImage(),
+            size: MapSymbols.pinSize,
+            anchor: MapSymbols.pinAnchor,
+          ),
       };
       if (!mounted) return;
       await controller.addOverlayAll(overlays);
@@ -70,7 +91,12 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
   }
 
   /// 시작점(흰 원)과 끝점(채운 원). 요약 화면의 표시와 같다.
-  Future<NMarker> _endMarker(String id, NLatLng position, Color fill) async {
+  Future<NMarker> _endMarker(
+    String id,
+    NLatLng position, {
+    required Color fill,
+    required Color ring,
+  }) async {
     const Size size = Size.square(16);
     return NMarker(
       id: id,
@@ -84,7 +110,7 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
           decoration: BoxDecoration(
             color: fill,
             shape: BoxShape.circle,
-            border: Border.all(color: RouteMapColors.route, width: 3),
+            border: Border.all(color: ring, width: 3),
           ),
           child: const SizedBox.square(dimension: 16),
         ),
@@ -116,14 +142,16 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
                 ),
               if (!_mapReady)
                 ColoredBox(
-                  color: AppColors.panel,
+                  color: AppColors.fog,
                   child: InteractiveViewer(
                     maxScale: 6,
                     child: SessionSketch(
                       route: widget.route,
                       newCells: widget.newCells,
-                      routeColor: AppColors.lime,
-                      cellColor: AppColors.raised,
+                      routeColor: RouteMapColors.route,
+                      cellColor: RouteMapColors.cell,
+                      routeOutline: RouteMapColors.outline,
+                      pins: widget.pins,
                       padding: _padding,
                       showEnds: true,
                     ),

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../conquest/conquest_asset_db.dart';
 import '../conquest/conquest_models.dart';
 import '../data/database/app_database.dart';
@@ -11,6 +13,7 @@ final class SessionSummary {
     required this.session,
     required this.route,
     required this.newCells,
+    this.dongCode,
     this.dongName,
     this.dongGain,
     this.cellsInOtherDongs = false,
@@ -21,6 +24,8 @@ final class SessionSummary {
 
   /// 이번 탐험에서 새로 연 칸의 중심 좌표.
   final List<LatLng> newCells;
+
+  final String? dongCode;
 
   /// 대표 행정동 이름과 그 동의 정복률 증가폭(퍼센트포인트).
   final String? dongName;
@@ -62,6 +67,7 @@ final class SessionSummary {
       newCells: <LatLng>[
         for (final VisitedCell c in cells) (lat: c.centerLat, lng: c.centerLng),
       ],
+      dongCode: dong?.dongCode,
       dongName: dong?.name,
       dongGain: top?.value,
       cellsInOtherDongs: cells.any(
@@ -69,6 +75,29 @@ final class SessionSummary {
       ),
     );
   }
+}
+
+/// 탐험을 마쳤을 때 대표 행정동의 정복률(%). 지난 기록을 다시 열어도 그때 값을 보여 준다.
+Future<double?> dongRateAtEnd(
+  SessionSummary summary, {
+  required SessionRepository sessions,
+  required ConquestAssetDb assetDb,
+}) async {
+  final String? code = summary.dongCode;
+  final int total = code == null
+      ? 0
+      : assetDb.getDong(code)?.reachableCells ?? 0;
+  if (total <= 0) return null;
+  final ExplorationSession s = summary.session;
+  final List<VisitedCell> cells = await sessions.getCellsFirstVisitedBetween(
+    source: s.source,
+    fromMs: 0,
+    toMs: s.endedAt ?? s.startedAt,
+  );
+  final int unlocked = cells
+      .where((VisitedCell c) => c.reachable && c.dongCode == code)
+      .length;
+  return math.min(unlocked, total) * 100 / total;
 }
 
 /// 정복률이 가장 많이 오른 행정동. 새로 연 칸이 없으면 null.
@@ -128,6 +157,16 @@ String formatWalkTime(int seconds) {
   return '${minutes ~/ 60}시간 ${minutes % 60}분';
 }
 
+/// 1458 → 24:18, 한 시간을 넘으면 1:24:18
+String formatClock(int seconds) {
+  String two(int n) => n.toString().padLeft(2, '0');
+  final int h = seconds ~/ 3600;
+  final int m = seconds ~/ 60 % 60;
+  return h == 0
+      ? '$m:${two(seconds % 60)}'
+      : '$h:${two(m)}:${two(seconds % 60)}';
+}
+
 /// 1682 → 1,682
 String formatCount(int n) =>
     n.toString().replaceAll(RegExp(r'\B(?=(\d{3})+$)'), ',');
@@ -135,4 +174,16 @@ String formatCount(int n) =>
 String formatDate(int epochMs) {
   final DateTime d = DateTime.fromMillisecondsSinceEpoch(epochMs);
   return '${d.month}월 ${d.day}일';
+}
+
+const String _weekdays = '월화수목금토일';
+
+/// 목요일이면 '목'.
+String formatWeekday(DateTime d) => _weekdays[d.weekday - 1];
+
+/// 오후 3:12
+String formatTime(int epochMs) {
+  final DateTime d = DateTime.fromMillisecondsSinceEpoch(epochMs);
+  final int hour = d.hour % 12 == 0 ? 12 : d.hour % 12;
+  return '${d.hour < 12 ? '오전' : '오후'} $hour:${d.minute.toString().padLeft(2, '0')}';
 }

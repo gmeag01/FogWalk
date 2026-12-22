@@ -72,6 +72,14 @@ void main() {
   });
 
   test('지표 표기', () {
+    expect(formatClock(1458), '24:18');
+    expect(formatClock(5058), '1:24:18');
+    expect(formatClock(5), '0:05');
+    int at(int h, int m) => DateTime(2026, 12, 17, h, m).millisecondsSinceEpoch;
+    expect(formatTime(at(0, 5)), '오전 12:05');
+    expect(formatTime(at(12, 0)), '오후 12:00');
+    expect(formatTime(at(15, 12)), '오후 3:12');
+    expect(formatWeekday(DateTime(2026, 12, 17)), '목');
     expect(formatWalkTime(18 * 60), '18분');
     expect(formatWalkTime(3900), '1시간 5분');
     expect(formatCount(1682), '1,682');

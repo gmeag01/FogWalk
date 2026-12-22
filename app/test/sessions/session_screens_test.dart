@@ -16,6 +16,8 @@ import 'package:flutter_naver_map/src/widget/elements/naver_logo_widget.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../explore_actions.dart';
+
 const String _onePixelPng =
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
@@ -30,7 +32,7 @@ AppDependencies _deps() => AppDependencies.inMemory(
 );
 
 void main() {
-  testWidgets('탐험 OFF → 요약 → 공유 카드 두 비율 → 다이어리에서 다시 열기', (
+  testWidgets('탐험 끝내기 → 요약 → 공유 카드 두 비율 → 다이어리에서 다시 열기', (
     WidgetTester tester,
   ) async {
     tester.view.physicalSize = const Size(412, 915);
@@ -60,18 +62,19 @@ void main() {
     await tester.pumpWidget(FogExplorerApp(dependencies: deps));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('탐험 ON'));
+    await tester.tap(find.text('탐험 시작'));
     await tester.pumpAndSettle();
+    await tester.openDevTools();
     for (int i = 0; i < 4; i++) {
       await tester.tap(find.text('성수2가3동 도보 칸 1개 해금 테스트'));
       await tester.pumpAndSettle();
     }
-    await tester.tap(find.text('탐험 OFF'));
+    await tester.holdToEnd();
     await tester.pumpAndSettle();
 
-    expect(find.text('탐험 요약'), findsOneWidget);
-    expect(find.text('성수2가3동에서 4칸을 열었어요'), findsOneWidget);
-    expect(find.text('0.58 km'), findsOneWidget);
+    expect(find.text('공유 카드 만들기'), findsOneWidget);
+    expect(find.text('성수2가3동에서\n새 칸 4개를 열었어요'), findsOneWidget);
+    expect(find.text('0.58'), findsOneWidget);
     expect(find.text('760'), findsOneWidget);
 
     await tester.tap(find.bySemanticsLabel('경로 크게 보기'));
@@ -80,7 +83,7 @@ void main() {
     expect(find.byType(InteractiveViewer), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(find.text('탐험 요약'), findsOneWidget);
+    expect(find.text('공유 카드 만들기'), findsOneWidget);
 
     Future<Size> share() async {
       // 이미지 변환과 파일 쓰기는 실제 비동기라 runAsync 안에서 기다린다
@@ -117,14 +120,16 @@ void main() {
     await tester.pumpAndSettle();
     shareResult = 'com.kakao.talk';
     expect(await share(), const Size(1080, 1080));
-    expect(find.text('탐험 요약'), findsOneWidget); // 공유를 마치면 요약으로 돌아온다
+    expect(find.text('공유 카드 만들기'), findsOneWidget); // 공유를 마치면 요약으로 돌아온다
 
-    await tester.tap(find.text('기록 보러 가기'));
+    await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('0.58 km'));
+    await tester.tap(find.text('다이어리'));
     await tester.pumpAndSettle();
-    expect(find.text('성수2가3동에서 4칸을 열었어요'), findsOneWidget);
-    expect(find.text('기록 보러 가기'), findsNothing);
+    expect(find.text('1번 걸음 · 0.6 km · 새 칸 4'), findsOneWidget);
+    await tester.tap(find.text('0.58 km  ·  새 칸 4'));
+    await tester.pumpAndSettle();
+    expect(find.text('성수2가3동에서\n새 칸 4개를 열었어요'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);
@@ -175,6 +180,7 @@ void main() {
             sessionId: id,
             sessionRepository: deps.sessionRepository,
             conquestAssetDb: deps.conquestAssetDb,
+            pinService: deps.pinService,
           ),
         ),
       );
@@ -182,7 +188,7 @@ void main() {
     }
 
     await open('two');
-    expect(find.text('성수2가3동 등에서 3칸을 열었어요'), findsOneWidget);
+    expect(find.text('성수2가3동 등에서\n새 칸 3개를 열었어요'), findsOneWidget);
     expect(find.textContaining('+20.0%p'), findsOneWidget);
     final SessionSummary? summary = await SessionSummary.load(
       'two',
@@ -218,7 +224,7 @@ void main() {
     }
 
     await open('tiny');
-    expect(find.text('성수2가3동에서 1칸을 열었어요'), findsOneWidget);
+    expect(find.text('성수2가3동에서\n새 칸 1개를 열었어요'), findsOneWidget);
     expect(find.textContaining('%p'), findsNothing);
 
     await tester.pumpWidget(const SizedBox.shrink());
@@ -236,8 +242,9 @@ void main() {
     await tester.pumpWidget(FogExplorerApp(dependencies: deps));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('탐험 ON'));
+    await tester.tap(find.text('탐험 시작'));
     await tester.pumpAndSettle();
+    await tester.openDevTools();
     await tester.tap(find.text('REAL'));
     await tester.pumpAndSettle();
     expect(find.text('REAL'), findsOneWidget);
@@ -248,18 +255,24 @@ void main() {
       'CREATE TRIGGER fail BEFORE INSERT ON exploration_session '
       "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
     );
-    await tester.tap(find.text('탐험 OFF'));
+    // 1초를 못 채우면 끝나지 않는다
+    await tester.holdToEnd(const Duration(milliseconds: 500));
     await tester.pumpAndSettle();
-    expect(find.textContaining('저장하지 못했습니다'), findsOneWidget);
+    expect(find.text('길게 누르면 탐험이 끝나요.'), findsOneWidget);
+    expect(find.text('길게 눌러 끝내기'), findsOneWidget);
+
+    await tester.holdToEnd();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('저장하지 못했어요'), findsOneWidget);
 
     await deps.database.customStatement('DROP TRIGGER fail');
-    ScaffoldMessenger.of(tester.element(find.text('탐험 OFF')))
+    ScaffoldMessenger.of(tester.element(find.text('길게 눌러 끝내기')))
         .removeCurrentSnackBar();
     await tester.pumpAndSettle();
-    await tester.tap(find.text('탐험 OFF'));
+    await tester.holdToEnd();
     await tester.pumpAndSettle();
-    expect(find.text('성수2가3동에서 1칸을 열었어요'), findsOneWidget);
-    expect(find.text('0.14 km'), findsOneWidget);
+    expect(find.text('성수2가3동에서\n새 칸 1개를 열었어요'), findsOneWidget);
+    expect(find.text('0.14'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);

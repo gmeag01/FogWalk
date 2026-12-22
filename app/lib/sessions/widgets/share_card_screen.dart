@@ -175,11 +175,11 @@ class _ShareCardScreenState extends State<ShareCardScreen> {
                 length: 2,
                 child: TabBar(
                   onTap: (int i) => setState(() => _square = i == 1),
-                  indicatorColor: AppColors.lime,
-                  indicatorWeight: 3,
+                  indicatorColor: AppColors.paper,
+                  indicatorWeight: 2,
                   indicatorSize: TabBarIndicatorSize.label,
                   dividerColor: Colors.transparent,
-                  labelColor: AppColors.lime,
+                  labelColor: AppColors.paper,
                   unselectedLabelColor: AppColors.muted,
                   labelStyle: const TextStyle(
                     fontSize: 16,
