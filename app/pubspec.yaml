@@ -73,6 +73,7 @@ flutter:
   assets:
     - assets/conquest/conquest.db
     - assets/conquest/conquest.version
+    - assets/demo/seongsu_walk_bus_walk.jsonl
 
   # To add assets to your application, add an assets section, like this:
   # assets:
