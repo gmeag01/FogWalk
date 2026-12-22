@@ -1,8 +1,11 @@
 import 'dart:math' as math;
 
+import 'package:h3_flutter/h3_flutter.dart';
+
+import 'fog_merger.dart';
 import 'fog_models.dart';
 
-/// 축 좌표(Axial) 기반 육각 칸 좌표.
+/// 축 좌표(Axial) 기반 육각 칸 좌표 (`HexFogCellGeometry` 테스트·프리뷰용).
 final class FogHexCoord {
   const FogHexCoord(this.q, this.r);
 
@@ -25,21 +28,117 @@ abstract interface class FogCellGeometry {
   /// 한반도 전체를 덮는 고정 외곽 사각형 (시계 방향 CW, 닫힌 고리).
   List<FogGeoPoint> koreaOuterRectCw();
 
-  /// 위경도를 지정 해상도(res 10/9/8) 육각 격자 좌표로 변환한다.
-  FogHexCoord hexCoordAt(double lat, double lng, {required int resolution});
+  /// 위경도를 지정 해상도(res 10/9/8)의 int64 칸 ID로 변환한다.
+  int cellAt(double lat, double lng, {required int resolution});
 
-  /// 육각 칸의 반시계 방향(CCW) 닫힌 꼭짓점 고리(7개 점)를 반환한다.
-  List<FogGeoPoint> hexRingCcw(FogHexCoord coord, {required int resolution});
+  /// [cellId]를 상위 [targetResolution] 해상도 부모 칸 ID로 변환한다.
+  int parentCell(int cellId, {required int targetResolution});
 
-  /// 육각 칸 중심 위경도를 반환한다.
-  FogGeoPoint hexCenter(FogHexCoord coord, {required int resolution});
+  /// [cellId]에 속한 하위 [childResolution] 자식 칸 ID 목록을 반환한다.
+  List<int> childCells(int cellId, {required int childResolution});
+
+  /// 칸의 반시계 방향(CCW) 닫힌 꼭짓점 고리를 반환한다.
+  List<FogGeoPoint> cellRingCcw(int cellId, {required int resolution});
+
+  /// 칸 중심 위경도를 반환한다.
+  FogGeoPoint cellCenter(int cellId, {required int resolution});
 
   /// 해당 해상도 1칸에 포함되는 기준 `res 10` 자식 칸 수 (부분 해금 비율 계산용).
   int expectedChildrenPerCell(int resolution);
 }
 
-// shortcut: H3 바인딩(h3_flutter 또는 Java h3-java) 도입 전까지 H3 res 10/9/8 크기에 맞춘 축좌표 육각 격자(HexFogCellGeometry)로 경계를 생성한다. H3 확정 후 H3FogCellGeometry로 교체
-/// H3 res 10 크기(한 변 약 76m)에 맞춘 순수 Dart 육각 격자 기하 구현.
+/// 한반도·주변 바다·북한까지 덮어 네이버 타일 경계와 간척지 이음새를 가리는 외곽 사각형 (CW, 닫힌 고리).
+const List<FogGeoPoint> _koreaOuterRectCw = <FogGeoPoint>[
+  FogGeoPoint(28.0, 118.0),
+  FogGeoPoint(44.0, 118.0),
+  FogGeoPoint(44.0, 138.0),
+  FogGeoPoint(28.0, 138.0),
+  FogGeoPoint(28.0, 118.0),
+];
+
+/// 실제 `h3_flutter` v4 네이티브 바인딩 기반 육각 칸 기하 구현 (노션 #2).
+///
+/// 앱 전역의 `H3CellIndex`(`AppDependencies.cellResolver`)가 이미 로드한 [H3] 인스턴스를
+/// 재사용하므로 해금 엔진·로컬 DB·정복률(`conquest.db`)과 칸 ID가 100% 일치한다.
+final class H3FogCellGeometry implements FogCellGeometry {
+  const H3FogCellGeometry(this._h3);
+
+  final H3 _h3;
+
+  @override
+  List<FogGeoPoint> koreaOuterRectCw() => _koreaOuterRectCw;
+
+  @override
+  int cellAt(double lat, double lng, {required int resolution}) {
+    return _h3.geoToCell(GeoCoord(lat: lat, lon: lng), resolution).toInt();
+  }
+
+  @override
+  int parentCell(int cellId, {required int targetResolution}) {
+    final BigInt index = BigInt.from(cellId);
+    final int currentRes = _h3.getResolution(index);
+    if (currentRes == targetResolution) {
+      return cellId;
+    }
+    return _h3.cellToParent(index, targetResolution).toInt();
+  }
+
+  @override
+  List<int> childCells(int cellId, {required int childResolution}) {
+    final BigInt index = BigInt.from(cellId);
+    final int currentRes = _h3.getResolution(index);
+    if (currentRes == childResolution) {
+      return <int>[cellId];
+    }
+    return _h3
+        .cellToChildren(index, childResolution)
+        .map((BigInt child) => child.toInt())
+        .toList(growable: false);
+  }
+
+  @override
+  FogGeoPoint cellCenter(int cellId, {required int resolution}) {
+    final GeoCoord coord = _h3.cellToGeo(BigInt.from(cellId));
+    return FogGeoPoint(coord.lat, coord.lon);
+  }
+
+  @override
+  List<FogGeoPoint> cellRingCcw(int cellId, {required int resolution}) {
+    final List<GeoCoord> boundary = _h3.cellToBoundary(BigInt.from(cellId));
+    if (boundary.isEmpty) {
+      return const <FogGeoPoint>[];
+    }
+
+    final List<FogGeoPoint> ring = boundary
+        .map((GeoCoord c) => FogGeoPoint(c.lat, c.lon))
+        .toList();
+    if (ring.first != ring.last) {
+      ring.add(ring.first);
+    }
+
+    // 네이버 역안개 구멍 및 FogMerger 공유 변 상쇄는 CCW 방향(양수 면적)을 전제로 한다.
+    if (FogMerger.signedArea(ring) < 0) {
+      return ring.reversed.toList(growable: false);
+    }
+    return ring;
+  }
+
+  @override
+  int expectedChildrenPerCell(int resolution) {
+    return switch (resolution) {
+      10 => 1,
+      9 => 7,
+      8 => 49,
+      _ => throw ArgumentError.value(
+        resolution,
+        'resolution',
+        '지원하는 안개 육각 해상도는 8, 9, 10입니다.',
+      ),
+    };
+  }
+}
+
+/// 네이티브 H3 라이브러리가 없는 위젯 테스트·프리뷰 환경에서 사용하는 순수 Dart 육각 격자 폴백.
 ///
 /// 정수 격자 좌표(`_latticeToGeo`)를 사용해 인접 칸의 공유 변이 부동소수점 오차 없이
 /// 마이크로도 단위까지 정확히 일치하므로 공유 변 상쇄 병합이 깨지지 않는다.
@@ -49,6 +148,7 @@ final class HexFogCellGeometry implements FogCellGeometry {
   static const double anchorLat = 37.5446;
   static const double anchorLng = 127.0557;
   static const double hexEdgeMeters = 76.0;
+  static const int _coordBias = 1 << 19;
 
   static const double _metersPerDegLat = 110990.0;
   static final double _metersPerDegLng =
@@ -57,20 +157,85 @@ final class HexFogCellGeometry implements FogCellGeometry {
   static final double _unitX = (math.sqrt(3) / 2.0) * hexEdgeMeters;
   static const double _unitY = hexEdgeMeters / 2.0;
 
-  static const List<FogGeoPoint> _koreaOuterRect = <FogGeoPoint>[
-    FogGeoPoint(28.0, 118.0),
-    FogGeoPoint(44.0, 118.0),
-    FogGeoPoint(44.0, 138.0),
-    FogGeoPoint(28.0, 138.0),
-    FogGeoPoint(28.0, 118.0),
-  ];
+  static int _pack(int resolution, FogHexCoord coord) {
+    final int uq = (coord.q + _coordBias) & 0xFFFFF;
+    final int ur = (coord.r + _coordBias) & 0xFFFFF;
+    return (resolution << 40) | (uq << 20) | ur;
+  }
+
+  static ({int resolution, FogHexCoord coord}) _unpack(int cellId) {
+    final int resolution = (cellId >> 40) & 0xF;
+    final int q = ((cellId >> 20) & 0xFFFFF) - _coordBias;
+    final int r = (cellId & 0xFFFFF) - _coordBias;
+    return (resolution: resolution, coord: FogHexCoord(q, r));
+  }
 
   @override
-  List<FogGeoPoint> koreaOuterRectCw() => _koreaOuterRect;
+  List<FogGeoPoint> koreaOuterRectCw() => _koreaOuterRectCw;
+
+  @override
+  int cellAt(double lat, double lng, {required int resolution}) {
+    return _pack(resolution, hexCoordAt(lat, lng, resolution: resolution));
+  }
+
+  @override
+  int parentCell(int cellId, {required int targetResolution}) {
+    final ({int resolution, FogHexCoord coord}) decoded = _unpack(cellId);
+    if (decoded.resolution == targetResolution) {
+      return cellId;
+    }
+    final FogGeoPoint center = hexCenter(
+      decoded.coord,
+      resolution: decoded.resolution,
+    );
+    return cellAt(center.lat, center.lng, resolution: targetResolution);
+  }
+
+  @override
+  List<int> childCells(int cellId, {required int childResolution}) {
+    final ({int resolution, FogHexCoord coord}) decoded = _unpack(cellId);
+    if (decoded.resolution == childResolution) {
+      return <int>[cellId];
+    }
+    final FogGeoPoint center = hexCenter(
+      decoded.coord,
+      resolution: decoded.resolution,
+    );
+    final FogHexCoord centerChild = hexCoordAt(
+      center.lat,
+      center.lng,
+      resolution: childResolution,
+    );
+    final List<int> result = <int>[];
+    for (int dq = -1; dq <= 1; dq++) {
+      for (int dr = -1; dr <= 1; dr++) {
+        if ((dq + dr).abs() <= 1) {
+          result.add(
+            _pack(
+              childResolution,
+              FogHexCoord(centerChild.q + dq, centerChild.r + dr),
+            ),
+          );
+        }
+      }
+    }
+    return result;
+  }
+
+  @override
+  FogGeoPoint cellCenter(int cellId, {required int resolution}) {
+    final ({int resolution, FogHexCoord coord}) decoded = _unpack(cellId);
+    return hexCenter(decoded.coord, resolution: resolution);
+  }
+
+  @override
+  List<FogGeoPoint> cellRingCcw(int cellId, {required int resolution}) {
+    final ({int resolution, FogHexCoord coord}) decoded = _unpack(cellId);
+    return hexRingCcw(decoded.coord, resolution: resolution);
+  }
 
   @override
   int expectedChildrenPerCell(int resolution) {
-    // shortcut: 실제 H3에서는 res 9=7개, res 8=49개이며 현재 scale 2/6 격자에서는 면적비(4/36)를 사용한다.
     return switch (resolution) {
       10 => 1,
       9 => 4,
@@ -108,7 +273,6 @@ final class HexFogCellGeometry implements FogCellGeometry {
     return FogGeoPoint(lat, lng);
   }
 
-  @override
   FogHexCoord hexCoordAt(double lat, double lng, {required int resolution}) {
     final int scale = _scaleForResolution(resolution);
     final double metersEast = (lng - anchorLng) * _metersPerDegLng;
@@ -137,7 +301,6 @@ final class HexFogCellGeometry implements FogCellGeometry {
     return FogHexCoord(rq, rr);
   }
 
-  @override
   FogGeoPoint hexCenter(FogHexCoord coord, {required int resolution}) {
     final int scale = _scaleForResolution(resolution);
     final int gx = (2 * coord.q + coord.r) * scale;
@@ -145,7 +308,6 @@ final class HexFogCellGeometry implements FogCellGeometry {
     return _latticeToGeo(gx, gy);
   }
 
-  @override
   List<FogGeoPoint> hexRingCcw(FogHexCoord coord, {required int resolution}) {
     final int scale = _scaleForResolution(resolution);
     final int cx = (2 * coord.q + coord.r) * scale;

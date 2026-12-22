@@ -87,7 +87,7 @@ final class FogOverlayController {
   NMarker? _userLocationMarker;
   final FogRegionGeometryCache _regionCache = FogRegionGeometryCache();
 
-  Set<FogHexCoord> _unlockedHexCache = const <FogHexCoord>{};
+  Set<int> _unlockedHexCache = const <int>{};
   int? _unlockedCacheRes;
 
   bool _isRendering = false;
@@ -184,8 +184,8 @@ final class FogOverlayController {
     if (res == null || _unlockedHexCache.isEmpty) {
       return false;
     }
-    final FogHexCoord coord = _geometry.hexCoordAt(lat, lng, resolution: res);
-    return _unlockedHexCache.contains(coord);
+    final int cellId = _geometry.cellAt(lat, lng, resolution: res);
+    return _unlockedHexCache.contains(cellId);
   }
 
   Future<void> moveToLocation(double lat, double lng, {double? zoom}) async {
@@ -420,13 +420,12 @@ final class FogOverlayController {
     required FogBounds viewportBounds,
   }) {
     final List<FogGeoPoint> unlockedPoints =
-        FogDevPreview.sampleUnlockedPoints(geometry: _geometry)
+        FogDevPreview.sampleUnlockedPoints()
             .where((p) => viewportBounds.contains(p.lat, p.lng))
             .toList(growable: false);
-    final List<FogGeoPoint> passedPoints =
-        FogDevPreview.samplePassedPoints(geometry: _geometry)
-            .where((p) => viewportBounds.contains(p.lat, p.lng))
-            .toList(growable: false);
+    final List<FogGeoPoint> passedPoints = FogDevPreview.samplePassedPoints()
+        .where((p) => viewportBounds.contains(p.lat, p.lng))
+        .toList(growable: false);
 
     return _mergeHexPointsToSpecs(
       resolution: resolution,
@@ -434,7 +433,7 @@ final class FogOverlayController {
       unlockedPoints: unlockedPoints,
       passedCenters: passedPoints,
       expandPassedToRes10Cluster: false,
-      pendingPoints: FogDevPreview.samplePendingPoints(geometry: _geometry),
+      pendingPoints: FogDevPreview.samplePendingPoints(),
     );
   }
 
@@ -451,7 +450,7 @@ final class FogOverlayController {
     required FogZoomLevel level,
     required FogBounds viewportBounds,
   }) {
-    _unlockedHexCache = const <FogHexCoord>{};
+    _unlockedHexCache = const <int>{};
     _unlockedCacheRes = null;
 
     final Stopwatch sw = Stopwatch()..start();
@@ -517,43 +516,37 @@ final class FogOverlayController {
     required Iterable<({double lat, double lng})> pendingPoints,
   }) async {
     // 1. 원본 res 10 해금 칸을 중복 제거한 뒤 현재 표시 해상도의 부모 칸별로 자식 개수를 집계한다.
-    final Set<FogHexCoord> unlockedRes10 = <FogHexCoord>{};
+    final Set<int> unlockedRes10 = <int>{};
     for (final FogGeoPoint pt in unlockedPoints) {
-      unlockedRes10.add(_geometry.hexCoordAt(pt.lat, pt.lng, resolution: 10));
+      unlockedRes10.add(_geometry.cellAt(pt.lat, pt.lng, resolution: 10));
     }
     final int sourceRes10Count = unlockedRes10.length;
 
-    final Set<FogHexCoord> unlockedHexes;
+    final Set<int> unlockedHexes;
     int fullClearedCount = 0;
     int partialClearedCount = 0;
-    final Map<int, Set<FogHexCoord>> partialBuckets = <int, Set<FogHexCoord>>{
-      0: <FogHexCoord>{},
-      1: <FogHexCoord>{},
-      2: <FogHexCoord>{},
+    final Map<int, Set<int>> partialBuckets = <int, Set<int>>{
+      0: <int>{},
+      1: <int>{},
+      2: <int>{},
     };
 
     if (resolution == 10) {
       unlockedHexes = unlockedRes10;
       fullClearedCount = unlockedHexes.length;
     } else {
-      final Map<FogHexCoord, int> childCountByParent = <FogHexCoord, int>{};
-      for (final FogHexCoord res10Coord in unlockedRes10) {
-        final FogGeoPoint center = _geometry.hexCenter(
-          res10Coord,
-          resolution: 10,
-        );
-        final FogHexCoord parent = _geometry.hexCoordAt(
-          center.lat,
-          center.lng,
-          resolution: resolution,
+      final Map<int, int> childCountByParent = <int, int>{};
+      for (final int res10Cell in unlockedRes10) {
+        final int parent = _geometry.parentCell(
+          res10Cell,
+          targetResolution: resolution,
         );
         childCountByParent[parent] = (childCountByParent[parent] ?? 0) + 1;
       }
       unlockedHexes = childCountByParent.keys.toSet();
 
       final int capacity = _geometry.expectedChildrenPerCell(resolution);
-      for (final MapEntry<FogHexCoord, int> entry
-          in childCountByParent.entries) {
+      for (final MapEntry<int, int> entry in childCountByParent.entries) {
         final double ratio = (entry.value / capacity).clamp(0.0, 1.0);
         final int bucket = FogRenderConfig.densityBucketForRatio(ratio);
         if (bucket == 3) {
@@ -569,39 +562,42 @@ final class FogOverlayController {
     _unlockedCacheRes = resolution;
 
     // 2. 지나친 칸을 현재 표시 격자에 맞춰 전개하되, 이미 해금(부분 포함)된 칸은 제외한다.
-    final Set<FogHexCoord> effectivePassedHexes = <FogHexCoord>{};
+    final Set<int> effectivePassedHexes = <int>{};
     for (final FogGeoPoint center in passedCenters) {
-      final FogHexCoord centerCoord = _geometry.hexCoordAt(
-        center.lat,
-        center.lng,
-        resolution: resolution,
-      );
       if (expandPassedToRes10Cluster) {
-        for (int dq = -1; dq <= 1; dq++) {
-          for (int dr = -1; dr <= 1; dr++) {
-            if ((dq + dr).abs() <= 1) {
-              final FogHexCoord sub = FogHexCoord(
-                centerCoord.q + dq,
-                centerCoord.r + dr,
-              );
-              if (!unlockedHexes.contains(sub)) {
-                effectivePassedHexes.add(sub);
-              }
-            }
+        final int res9Cell = _geometry.cellAt(
+          center.lat,
+          center.lng,
+          resolution: 9,
+        );
+        for (final int child in _geometry.childCells(
+          res9Cell,
+          childResolution: 10,
+        )) {
+          if (!unlockedHexes.contains(child)) {
+            effectivePassedHexes.add(child);
           }
         }
-      } else if (!unlockedHexes.contains(centerCoord)) {
-        effectivePassedHexes.add(centerCoord);
+      } else {
+        final int centerCell = _geometry.cellAt(
+          center.lat,
+          center.lng,
+          resolution: resolution,
+        );
+        if (!unlockedHexes.contains(centerCell)) {
+          effectivePassedHexes.add(centerCell);
+        }
       }
     }
 
     // 3. 한반도 메인 안개에 해금 ∪ 지나친 전체 구멍을 뚫는다.
-    final Set<FogHexCoord> holeHexes = effectivePassedHexes.isEmpty
+    final Set<int> holeHexes = effectivePassedHexes.isEmpty
         ? unlockedHexes
-        : <FogHexCoord>{...unlockedHexes, ...effectivePassedHexes};
+        : <int>{...unlockedHexes, ...effectivePassedHexes};
 
     final List<List<FogGeoPoint>> holeRings = holeHexes
-        .map((c) => _geometry.hexRingCcw(c, resolution: resolution))
+        .map((int c) => _geometry.cellRingCcw(c, resolution: resolution))
+        .where((List<FogGeoPoint> ring) => ring.length >= 4)
         .toList(growable: false);
 
     final FogMergeResult mergeResult = holeRings.isEmpty
@@ -640,11 +636,12 @@ final class FogOverlayController {
 
     // 4. res 9/8에서 덜 찬 부모 칸은 농도 버킷별로 병합해 옅은 안개를 덮는다.
     for (final int bucket in <int>[0, 1, 2]) {
-      final Set<FogHexCoord> bucketCells = partialBuckets[bucket]!;
+      final Set<int> bucketCells = partialBuckets[bucket]!;
       if (bucketCells.isEmpty) continue;
 
       final List<List<FogGeoPoint>> bucketRings = bucketCells
-          .map((c) => _geometry.hexRingCcw(c, resolution: resolution))
+          .map((int c) => _geometry.cellRingCcw(c, resolution: resolution))
+          .where((List<FogGeoPoint> ring) => ring.length >= 4)
           .toList(growable: false);
       final FogMergeResult bucketMerge = await compute(
         mergeFogRingsIsolate,
@@ -673,7 +670,8 @@ final class FogOverlayController {
     // 5. 지나친 칸 반투명 안개 + 민트 테두리
     if (effectivePassedHexes.isNotEmpty) {
       final List<List<FogGeoPoint>> passedRings = effectivePassedHexes
-          .map((c) => _geometry.hexRingCcw(c, resolution: resolution))
+          .map((int c) => _geometry.cellRingCcw(c, resolution: resolution))
+          .where((List<FogGeoPoint> ring) => ring.length >= 4)
           .toList(growable: false);
       final FogMergeResult passedMerge = await compute(
         mergeFogRingsIsolate,
@@ -692,59 +690,88 @@ final class FogOverlayController {
             color: _config.passedFogColor,
             outlineColor: _config.passedOutlineColor,
             outlineWidth: _config.passedOutlineWidth,
-            zIndex: _config.fogGlobalZIndex,
+            zIndex: _config.fogGlobalZIndex + 1,
           ),
         );
       }
     }
 
-    // 6. 개발·검증용 개별 육각 칸 경계선 (최대 maxRenderedCellOutlines개)
-    if (showCellBordersNotifier.value && unlockedHexes.isNotEmpty) {
-      final List<FogHexCoord> sortedCells = unlockedHexes.toList()
-        ..sort((a, b) => a.q != b.q ? a.q.compareTo(b.q) : a.r.compareTo(b.r));
-      final int limit = sortedCells.length > _config.maxRenderedCellOutlines
-          ? _config.maxRenderedCellOutlines
-          : sortedCells.length;
-      final Color outlineColor = resolution == 10
-          ? _config.cellOutlineColor
-          : _config.parentOutlineColor;
+    // 6. 개발·검증용 개별 육각 칸 경계선 (해금·지나친 칸 각 최대 maxRenderedCellOutlines개)
+    if (showCellBordersNotifier.value) {
+      if (unlockedHexes.isNotEmpty) {
+        final List<int> sortedCells = unlockedHexes.toList()..sort();
+        final int limit = sortedCells.length > _config.maxRenderedCellOutlines
+            ? _config.maxRenderedCellOutlines
+            : sortedCells.length;
+        final Color outlineColor = resolution == 10
+            ? _config.cellOutlineColor
+            : _config.parentOutlineColor;
 
-      for (int i = 0; i < limit; i++) {
-        final List<FogGeoPoint> ringCw = _geometry
-            .hexRingCcw(sortedCells[i], resolution: resolution)
-            .reversed
-            .toList(growable: false);
-        specs.add(
-          FogPolygonSpec(
-            id: 'fog_grid_$i',
-            coords: ringCw,
-            color: const Color(0x00000000),
-            outlineColor: outlineColor,
-            outlineWidth: _config.cellOutlineWidth,
-            zIndex: _config.cellOutlineGlobalZIndex,
-          ),
-        );
+        for (int i = 0; i < limit; i++) {
+          final List<FogGeoPoint> ringCw = _geometry
+              .cellRingCcw(sortedCells[i], resolution: resolution)
+              .reversed
+              .toList(growable: false);
+          if (ringCw.length < 4) continue;
+          specs.add(
+            FogPolygonSpec(
+              id: 'fog_grid_$i',
+              coords: ringCw,
+              color: const Color(0x00000000),
+              outlineColor: outlineColor,
+              outlineWidth: _config.cellOutlineWidth,
+              zIndex: _config.cellOutlineGlobalZIndex,
+            ),
+          );
+        }
+      }
+
+      if (effectivePassedHexes.isNotEmpty) {
+        final List<int> sortedPassed = effectivePassedHexes.toList()..sort();
+        final int passedLimit =
+            sortedPassed.length > _config.maxRenderedCellOutlines
+            ? _config.maxRenderedCellOutlines
+            : sortedPassed.length;
+
+        for (int i = 0; i < passedLimit; i++) {
+          final List<FogGeoPoint> ringCw = _geometry
+              .cellRingCcw(sortedPassed[i], resolution: resolution)
+              .reversed
+              .toList(growable: false);
+          if (ringCw.length < 4) continue;
+          specs.add(
+            FogPolygonSpec(
+              id: 'fog_passed_grid_$i',
+              coords: ringCw,
+              color: const Color(0x00000000),
+              outlineColor: _config.passedOutlineColor,
+              outlineWidth: _config.cellOutlineWidth,
+              zIndex: _config.cellOutlineGlobalZIndex,
+            ),
+          );
+        }
       }
     }
 
     // 7. 설계 5-5: 보류 칸("해금 확인 중")은 검은 안개를 유지한 채 amber 테두리만 그린다.
-    final Set<FogHexCoord> pendingHexes = <FogHexCoord>{};
+    final Set<int> pendingHexes = <int>{};
     for (final ({double lat, double lng}) pt in pendingPoints) {
-      final FogHexCoord coord = _geometry.hexCoordAt(
+      final int cellId = _geometry.cellAt(
         pt.lat,
         pt.lng,
         resolution: resolution,
       );
-      if (!unlockedHexes.contains(coord)) {
-        pendingHexes.add(coord);
+      if (!unlockedHexes.contains(cellId)) {
+        pendingHexes.add(cellId);
       }
     }
     int pendingIdx = 0;
-    for (final FogHexCoord coord in pendingHexes) {
+    for (final int cellId in pendingHexes) {
       final List<FogGeoPoint> ringCw = _geometry
-          .hexRingCcw(coord, resolution: resolution)
+          .cellRingCcw(cellId, resolution: resolution)
           .reversed
           .toList(growable: false);
+      if (ringCw.length < 4) continue;
       specs.add(
         FogPolygonSpec(
           id: 'fog_pending_${pendingIdx++}',
@@ -783,7 +810,7 @@ final class FogOverlayController {
     required RegionLevel level,
     required FogBounds viewportBounds,
   }) async {
-    _unlockedHexCache = const <FogHexCoord>{};
+    _unlockedHexCache = const <int>{};
     _unlockedCacheRes = null;
 
     final Stopwatch sw = Stopwatch()..start();

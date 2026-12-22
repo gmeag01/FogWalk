@@ -13,6 +13,9 @@ import 'data/models/data_source_mode.dart';
 import 'flavor.dart';
 import 'fog/fog.dart';
 import 'location/demo_exploration_runner.dart';
+import 'location/fog_location_channel.dart';
+import 'location/location_source.dart';
+import 'location/real_exploration_runner.dart';
 import 'onboarding/onboarding_models.dart';
 import 'onboarding/widgets/onboarding_intro_screen.dart';
 import 'onboarding/widgets/permission_onboarding_hub.dart';
@@ -50,10 +53,12 @@ class FogExplorerApp extends StatefulWidget {
     super.key,
     required this.dependencies,
     this.initialOnboardingCompleted = true,
+    this.realLocationSourceFactory,
   });
 
   final AppDependencies dependencies;
   final bool initialOnboardingCompleted;
+  final LocationSource Function()? realLocationSourceFactory;
 
   @override
   State<FogExplorerApp> createState() => _FogExplorerAppState();
@@ -91,6 +96,7 @@ class _FogExplorerAppState extends State<FogExplorerApp> {
           ? FogExplorerHomeShell(
               dependencies: widget.dependencies,
               onReplayOnboarding: _replayOnboarding,
+              realLocationSourceFactory: widget.realLocationSourceFactory,
             )
           : OnboardingIntroScreen(onCompleted: _completeOnboarding),
     );
@@ -103,10 +109,12 @@ class FogExplorerHomeShell extends StatefulWidget {
     super.key,
     required this.dependencies,
     this.onReplayOnboarding,
+    this.realLocationSourceFactory,
   });
 
   final AppDependencies dependencies;
   final VoidCallback? onReplayOnboarding;
+  final LocationSource Function()? realLocationSourceFactory;
 
   @override
   State<FogExplorerHomeShell> createState() => _FogExplorerHomeShellState();
@@ -123,10 +131,23 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
   int _sessionNewCells = 0;
 
   DemoExplorationRunner? _demoRunner;
+  RealExplorationRunner? _realRunner;
   bool _followDemoCamera = true;
+  bool _followRealCamera = true;
   DateTime? _lastCameraMoveAt;
   DateTime? _lastHudRefreshAt;
   int _lastRecordedUnlockedCount = 0;
+
+  MotionMode? get _activeMotionMode =>
+      _demoRunner?.motionMode ?? _realRunner?.motionMode;
+
+  Set<({double lat, double lng})> get _activePendingPoints {
+    final DemoExplorationRunner? demo = _demoRunner;
+    if (demo != null) return demo.pendingPoints;
+    final RealExplorationRunner? real = _realRunner;
+    if (real != null) return real.pendingPoints;
+    return const <({double lat, double lng})>{};
+  }
 
   // 샘플 시뮬레이션 기준 위치 (성수2가3동)
   double _currentLat = 37.5446;
@@ -145,10 +166,15 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
 
   @override
   void dispose() {
-    final DemoExplorationRunner? runner = _demoRunner;
+    final DemoExplorationRunner? demo = _demoRunner;
     _demoRunner = null;
-    if (runner != null) {
-      unawaited(runner.dispose());
+    if (demo != null) {
+      unawaited(demo.dispose());
+    }
+    final RealExplorationRunner? real = _realRunner;
+    _realRunner = null;
+    if (real != null) {
+      unawaited(real.dispose());
     }
     _fogMapController.dispose();
     super.dispose();
@@ -239,14 +265,105 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
     }
 
     if (!mounted) return;
-    widget.dependencies.sessionRecorder.start(
-      source: _sourceMode,
-      startedAtMs: DateTime.now().millisecondsSinceEpoch,
+    await _startRealExploration();
+  }
+
+  Future<void> _startRealExploration() async {
+    await _disposeRealRunner();
+    _lastCameraMoveAt = null;
+    _lastHudRefreshAt = null;
+
+    final RealExplorationRunner runner = RealExplorationRunner(
+      dependencies: widget.dependencies,
+      locationSourceOverride: widget.realLocationSourceFactory?.call(),
+      onStateChanged: () {
+        if (!mounted) return;
+        setState(() {});
+      },
+      onCellsChanged: () {
+        if (!mounted) return;
+        final DateTime now = DateTime.now();
+        if (_lastHudRefreshAt == null ||
+            now.difference(_lastHudRefreshAt!).inMilliseconds >= 600) {
+          _lastHudRefreshAt = now;
+          unawaited(_refreshConquestHud());
+        }
+        _fogMapController.refreshFog();
+      },
+      onLocationUpdated: (LocationSample sample) {
+        if (!mounted) return;
+        _currentLat = sample.lat;
+        _currentLng = sample.lng;
+        final DateTime now = DateTime.now();
+        if (_followRealCamera &&
+            (_lastCameraMoveAt == null ||
+                now.difference(_lastCameraMoveAt!).inMilliseconds >= 1000)) {
+          _lastCameraMoveAt = now;
+          unawaited(_fogMapController.moveToLocation(sample.lat, sample.lng));
+        }
+        if (_lastHudRefreshAt == null ||
+            now.difference(_lastHudRefreshAt!).inMilliseconds >= 3000) {
+          _lastHudRefreshAt = now;
+          unawaited(_refreshConquestHud());
+        }
+      },
     );
+
+    _realRunner = runner;
     setState(() {
       _isExploring = true;
       _sessionNewCells = 0;
+      _followRealCamera = true;
     });
+    try {
+      await runner.start();
+    } catch (_) {
+      await _disposeRealRunner();
+      if (!mounted) return;
+      setState(() {
+        _isExploring = false;
+        _sessionNewCells = 0;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('위치 추적을 시작하지 못했습니다. 위치 서비스와 권한을 확인한 뒤 다시 시도해 주세요.'),
+        ),
+      );
+      return;
+    }
+  }
+
+  Future<void> _disposeRealRunner() async {
+    final RealExplorationRunner? runner = _realRunner;
+    _realRunner = null;
+    if (runner != null) {
+      await runner.dispose();
+    }
+  }
+
+  Future<void> _moveToMyLocation() async {
+    if (_sourceMode == DataSourceMode.real && !_isExploring) {
+      try {
+        final CurrentLocationFix? fix = await widget
+            .dependencies
+            .locationChannel
+            .getCurrentLocation(timeoutMs: 5000);
+        if (fix != null && mounted) {
+          setState(() {
+            _currentLat = fix.lat;
+            _currentLng = fix.lng;
+          });
+          await _refreshConquestHud();
+        }
+      } catch (_) {
+        // 네이티브 채널 미지원 환경(테스트 등)에서는 현재 좌표로 이동한다.
+      }
+    }
+    await _fogMapController.moveToLocation(
+      _currentLat,
+      _currentLng,
+      zoom: 15.6,
+    );
   }
 
   Future<void> _startDemoExploration() async {
@@ -356,10 +473,14 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
   Future<void> _stopExploration() async {
     final String? savedId;
     try {
-      final DemoExplorationRunner? runner = _demoRunner;
-      if (runner != null && runner.isRunning) {
-        savedId = await runner.stopAndFinish(saveSession: true);
+      final DemoExplorationRunner? demoRunner = _demoRunner;
+      final RealExplorationRunner? realRunner = _realRunner;
+      if (demoRunner != null && demoRunner.isRunning) {
+        savedId = await demoRunner.stopAndFinish(saveSession: true);
         await _disposeDemoRunner();
+      } else if (realRunner != null && realRunner.isRunning) {
+        savedId = await realRunner.stopAndFinish(saveSession: true);
+        await _disposeRealRunner();
       } else {
         savedId = await widget.dependencies.sessionRecorder.finish(
           endedAtMs: DateTime.now().millisecondsSinceEpoch,
@@ -470,6 +591,7 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
   }) async {
     final double targetLat = lat ?? _currentLat;
     final double targetLng = lng ?? _currentLng;
+    final LocationSample? liveFix = _realRunner?.latestLocation;
     final bool? saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -483,7 +605,9 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
         lng: targetLng,
         dongName: _currentDongProgress?.dongName,
         initialPlaceName: initialPlaceName,
-        accuracyM: method == PinPickMethod.myLocation ? 8.5 : null,
+        accuracyM: method == PinPickMethod.myLocation
+            ? (liveFix?.accuracyM ?? 8.5)
+            : null,
         fixedAtMs: method == PinPickMethod.myLocation
             ? DateTime.now().millisecondsSinceEpoch
             : null,
@@ -571,13 +695,7 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
               sourceMode: _sourceMode,
               currentLat: _currentLat,
               currentLng: _currentLng,
-              pendingPoints: _demoRunner != null
-                  ? _demoRunner!.pendingPoints
-                  : (_isExploring
-                        ? <({double lat, double lng})>{
-                            _simulatedPointForStep(_simStepCounter),
-                          }
-                        : const <({double lat, double lng})>{}),
+              pendingPoints: _activePendingPoints,
               controller: _fogMapController,
               onMapLongTapped: (double lat, double lng) => _openPinEditor(
                 method: PinPickMethod.longPress,
@@ -659,14 +777,13 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
                           IgnorePointer(
                             child: Builder(
                               builder: (BuildContext context) {
-                                final DemoExplorationRunner? runner =
-                                    _demoRunner;
+                                final MotionMode? mode = _activeMotionMode;
                                 final int pendingCount =
-                                    runner?.pendingPoints.length ?? 0;
+                                    _activePendingPoints.length;
                                 final (String label, Color color) badge =
-                                    runner == null
-                                    ? ('해금 확인 중', AppColors.amber)
-                                    : switch (runner.motionMode) {
+                                    mode == null
+                                    ? ('위치 확인 중', AppColors.amber)
+                                    : switch (mode) {
                                         MotionMode.vehicle => (
                                           '차량 이동 · 잠금',
                                           AppColors.aqua,
@@ -768,11 +885,7 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
                 const SizedBox(height: 8),
                 _MapCircleButton(
                   tooltip: '내 위치',
-                  onTap: () => _fogMapController.moveToLocation(
-                    _currentLat,
-                    _currentLng,
-                    zoom: 15.6,
-                  ),
+                  onTap: _moveToMyLocation,
                   child: const Icon(
                     AppIcons.gps,
                     color: AppColors.lime,
@@ -829,8 +942,7 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
                             width: 10,
                             height: 10,
                             decoration: BoxDecoration(
-                              color:
-                                  _demoRunner?.motionMode == MotionMode.vehicle
+                              color: _activeMotionMode == MotionMode.vehicle
                                   ? AppColors.aqua
                                   : AppColors.lime,
                               shape: BoxShape.circle,
@@ -838,12 +950,11 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
                           ),
                           const SizedBox(width: 8),
                           Text(
-                            _demoRunner?.motionMode == MotionMode.vehicle
+                            _activeMotionMode == MotionMode.vehicle
                                 ? '차량 이동 (잠금)'
                                 : '도보 기록 중',
                             style: TextStyle(
-                              color:
-                                  _demoRunner?.motionMode == MotionMode.vehicle
+                              color: _activeMotionMode == MotionMode.vehicle
                                   ? AppColors.aqua
                                   : AppColors.lime,
                               fontSize: 15,
