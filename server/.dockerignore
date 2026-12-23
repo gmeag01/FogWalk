@@ -1,0 +1,4 @@
+.env
+.gradle
+build
+src/main/resources/application-local.yml

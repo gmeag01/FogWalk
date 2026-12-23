@@ -111,6 +111,7 @@ final class AppDependencies {
   factory AppDependencies.inMemory({
     PermissionBridge? permissionBridge,
     ApiClient? apiClient,
+    FogLocationChannel? locationChannel,
   }) {
     const CellHierarchyResolver resolver = GridCellHierarchyResolver();
     return AppDependencies(
@@ -119,7 +120,7 @@ final class AppDependencies {
       conquestAssetDb: ConquestAssetDb.createSampleInMemory(
         cellResolver: resolver,
       ),
-      locationChannel: FogLocationChannel(),
+      locationChannel: locationChannel ?? FogLocationChannel(),
       permissionBridge: permissionBridge ?? FakePermissionBridge(),
       apiClient: apiClient,
     );

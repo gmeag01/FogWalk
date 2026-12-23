@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_dependencies.dart';
 import 'conquest/conquest_models.dart';
+import 'conquest/widgets/conquest_level_up_banner.dart';
 import 'conquest/widgets/current_dong_conquest_banner.dart';
 import 'conquest/widgets/regions_screen.dart';
 import 'data/database/app_database.dart';
@@ -25,6 +26,7 @@ import 'onboarding/widgets/onboarding_intro_screen.dart';
 import 'onboarding/widgets/permission_rationale_sheet.dart';
 import 'onboarding/widgets/samsung_battery_guide_sheet.dart';
 import 'pins/widgets/diary_screen.dart';
+import 'pins/widgets/pin_adjust_screen.dart';
 import 'pins/widgets/pin_editor_sheet.dart';
 import 'sessions/session_recorder.dart' show LatLng;
 import 'sessions/widgets/session_summary_screen.dart';
@@ -176,6 +178,24 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
   DongConquestProgress? _currentDongProgress;
   late Stream<int> _newCellsToday = _watchNewCellsToday();
 
+  // 상태·예외 화면 #22(권한 거부)·EXP-6(걸음 권한 거부)
+  bool _locationPermissionDenied = false;
+  bool _activityPermissionDenied = false;
+
+  // 상태·예외 화면 #24(핀 위치 직접 옮기기, PIN-3)
+  int? _lastLiveLocationWallMs;
+  bool _isResolvingPinLocation = false;
+
+  // 상태·예외 화면 #23(정복률 단계 돌파 배너)
+  bool _isForeground = true;
+  final Map<String, ConquestBadgeTier> _knownDongTiers =
+      <String, ConquestBadgeTier>{};
+  ConquestLevelUpEvent? _activeLevelUp;
+  ConquestLevelUpEvent? _pendingLevelUp;
+  Timer? _levelUpTimer;
+  double? _levelUpAnimateFromRate;
+  int _levelUpAnimationToken = 0;
+
   @override
   void initState() {
     super.initState();
@@ -186,21 +206,93 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _isForeground = state == AppLifecycleState.resumed;
     if (state == AppLifecycleState.detached) {
       // 네이버 지도는 닫힌 화면에 묶여 있어 다시 쓸 수 없다. 지도가 있는 화면을 걷어 낸다
       Navigator.of(context).popUntil((Route<void> route) => route.isFirst);
       setState(() => _hasActivity = false);
       WidgetsBinding.instance.scheduleForcedFrame();
-    } else if (state == AppLifecycleState.resumed && !_hasActivity) {
-      setState(() => _hasActivity = true);
-      unawaited(_refreshConquestHud());
-      unawaited(widget.dependencies.backupService.retryPending());
+    } else if (state == AppLifecycleState.resumed) {
+      if (!_hasActivity) {
+        setState(() => _hasActivity = true);
+        unawaited(_refreshConquestHud());
+        unawaited(widget.dependencies.backupService.retryPending());
+      }
+      unawaited(_recheckPermissionsAfterResume());
+      final ConquestLevelUpEvent? pending = _pendingLevelUp;
+      if (pending != null) {
+        _pendingLevelUp = null;
+        _presentLevelUp(pending);
+      }
     }
+  }
+
+  Future<void> _recheckPermissionsAfterResume() async {
+    if (!_locationPermissionDenied && !_activityPermissionDenied) {
+      return;
+    }
+    bool locationDenied = _locationPermissionDenied;
+    bool activityDenied = _activityPermissionDenied;
+    if (locationDenied) {
+      final PermissionGrantState state = await widget
+          .dependencies
+          .onboardingService
+          .permissionBridge
+          .checkPermission(AppPermissionKind.preciseLocation);
+      if (state.isGranted) {
+        locationDenied = false;
+      }
+    }
+    if (activityDenied) {
+      final PermissionGrantState state = await widget
+          .dependencies
+          .onboardingService
+          .permissionBridge
+          .checkPermission(AppPermissionKind.activityRecognition);
+      if (state.isGranted) {
+        activityDenied = false;
+      }
+    }
+    if (!mounted) return;
+    if (locationDenied != _locationPermissionDenied ||
+        activityDenied != _activityPermissionDenied) {
+      setState(() {
+        _locationPermissionDenied = locationDenied;
+        _activityPermissionDenied = activityDenied;
+      });
+    }
+  }
+
+  void _presentLevelUp(ConquestLevelUpEvent event) {
+    _levelUpTimer?.cancel();
+    unawaited(HapticFeedback.lightImpact());
+    setState(() {
+      _activeLevelUp = event;
+      _levelUpAnimateFromRate = event.previousRatePercent;
+      _levelUpAnimationToken++;
+    });
+    _levelUpTimer = Timer(const Duration(seconds: 4), _dismissLevelUp);
+  }
+
+  void _dismissLevelUp() {
+    _levelUpTimer?.cancel();
+    _levelUpTimer = null;
+    if (!mounted || _activeLevelUp == null) return;
+    setState(() => _activeLevelUp = null);
+  }
+
+  void _clearLevelUpState() {
+    _levelUpTimer?.cancel();
+    _levelUpTimer = null;
+    _activeLevelUp = null;
+    _pendingLevelUp = null;
+    _levelUpAnimateFromRate = null;
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _levelUpTimer?.cancel();
     _notification.dispose();
     final DemoExplorationRunner? demo = _demoRunner;
     _demoRunner = null;
@@ -253,6 +345,7 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
   }
 
   Future<void> _refreshConquestHud() async {
+    final DongConquestProgress? previousDong = _currentDongProgress;
     final DongConquestProgress? dong = await widget.dependencies.conquestService
         .getProgressAtPoint(
           lat: _currentLat,
@@ -260,9 +353,36 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
           source: _sourceMode,
         );
     if (!mounted) return;
+    ConquestLevelUpEvent? levelUpEvent;
+    if (dong != null) {
+      final String key = '${_sourceMode.dbValue}:${dong.dongCode}';
+      final ConquestBadgeTier? prevTier = _knownDongTiers[key];
+      _knownDongTiers[key] = dong.badgeTier;
+      if (prevTier != null &&
+          dong.badgeTier.thresholdPercent > prevTier.thresholdPercent) {
+        final double previousRate = previousDong?.dongCode == dong.dongCode
+            ? previousDong!.ratePercent
+            : prevTier.thresholdPercent.toDouble();
+        levelUpEvent = ConquestLevelUpEvent(
+          dongCode: dong.dongCode,
+          dongName: dong.dongName,
+          achievedTier: dong.badgeTier,
+          previousRatePercent: previousRate,
+          ratePercent: dong.ratePercent,
+          nextMilestone: dong.nextMilestone,
+        );
+      }
+    }
     setState(() {
       _currentDongProgress = dong;
     });
+    if (levelUpEvent != null) {
+      if (_isForeground) {
+        _presentLevelUp(levelUpEvent);
+      } else {
+        _pendingLevelUp = levelUpEvent;
+      }
+    }
   }
 
   Future<void> _toggleSourceMode(DataSourceMode nextMode) async {
@@ -271,6 +391,7 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
     await widget.dependencies.settingsRepository.setDemoModeEnabled(
       nextMode == DataSourceMode.demo,
     );
+    _clearLevelUpState();
     setState(() {
       _sourceMode = nextMode;
       _newCellsToday = _watchNewCellsToday();
@@ -303,13 +424,17 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
     if (!mounted) return;
 
     if (!result.canStartTracking) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('정밀 위치 권한이 필요합니다. 권한을 허용한 뒤 탐험을 시작해 주세요.'),
-        ),
-      );
+      setState(() => _locationPermissionDenied = true);
       return;
     }
+
+    final bool activityGranted =
+        result.finalStates[AppPermissionKind.activityRecognition]?.isGranted ??
+        true;
+    setState(() {
+      _locationPermissionDenied = false;
+      _activityPermissionDenied = !activityGranted;
+    });
 
     if (result.shouldShowBatteryGuide) {
       await showSamsungBatteryGuideSheet(
@@ -355,6 +480,7 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
         _currentLat = sample.lat;
         _currentLng = sample.lng;
         final DateTime now = DateTime.now();
+        _lastLiveLocationWallMs = now.millisecondsSinceEpoch;
         if (_followRealCamera &&
             (_lastCameraMoveAt == null ||
                 now.difference(_lastCameraMoveAt!).inMilliseconds >= 1000)) {
@@ -532,6 +658,7 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
     setState(() {
       _isExploring = false;
       _sessionNewCells = 0;
+      _activityPermissionDenied = false;
     });
     await _refreshConquestHud();
     _fogMapController.refreshFog(immediate: true);
@@ -629,6 +756,7 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
     setState(() {
       _isExploring = false;
       _sessionNewCells = 0;
+      _activityPermissionDenied = false;
     });
     await _refreshConquestHud();
     _fogMapController.refreshFog(immediate: true);
@@ -704,6 +832,10 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
       }
     }
     await widget.dependencies.demoDataManager.resetAllDemoData();
+    _clearLevelUpState();
+    _knownDongTiers.removeWhere(
+      (String key, _) => key.startsWith('${DataSourceMode.demo.dbValue}:'),
+    );
     await _refreshConquestHud();
     _fogMapController.refreshFog(immediate: true);
     if (!mounted) return;
@@ -718,9 +850,93 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
     double? lng,
     String? initialPlaceName,
   }) async {
-    final double targetLat = lat ?? _currentLat;
-    final double targetLng = lng ?? _currentLng;
+    if (_isResolvingPinLocation) {
+      return;
+    }
+
+    double targetLat = lat ?? _currentLat;
+    double targetLng = lng ?? _currentLng;
     final LocationSample? liveFix = _realRunner?.latestLocation;
+    double? pinAccuracyM = method == PinPickMethod.myLocation
+        ? (liveFix?.accuracyM ?? 8.5)
+        : null;
+    int? pinFixedAtMs = method == PinPickMethod.myLocation
+        ? DateTime.now().millisecondsSinceEpoch
+        : null;
+    bool? pinAdjusted = method == PinPickMethod.myLocation ? false : null;
+
+    // PIN-3 & 상태·예외 화면 #24: REAL 내 위치 핀은 최근 10초·30m 이하 위치 우선,
+    // 없으면 최대 15초 측정 후 실패 시 오차 원(최대 100m) 내 직접 옮기기 화면을 연다.
+    if (method == PinPickMethod.myLocation &&
+        _sourceMode == DataSourceMode.real &&
+        lat == null &&
+        lng == null) {
+      final int nowMs = DateTime.now().millisecondsSinceEpoch;
+      final bool hasFreshLiveFix =
+          liveFix != null &&
+          _lastLiveLocationWallMs != null &&
+          nowMs - _lastLiveLocationWallMs! <= 10000;
+
+      if (hasFreshLiveFix) {
+        if (liveFix.isMock) {
+          _showMockLocationBlockedSnackBar();
+          return;
+        }
+        if (liveFix.accuracyM <= 30.0) {
+          targetLat = liveFix.lat;
+          targetLng = liveFix.lng;
+          pinAccuracyM = liveFix.accuracyM;
+          pinFixedAtMs = _lastLiveLocationWallMs;
+          pinAdjusted = false;
+        } else {
+          final ({
+            double lat,
+            double lng,
+            double? accuracyM,
+            int fixedAtMs,
+            bool adjusted,
+          })?
+          resolved = await _resolvePinLocationViaFixOrAdjust(liveFix);
+          if (resolved == null || !mounted) return;
+          targetLat = resolved.lat;
+          targetLng = resolved.lng;
+          pinAccuracyM = resolved.accuracyM;
+          pinFixedAtMs = resolved.fixedAtMs;
+          pinAdjusted = resolved.adjusted;
+        }
+      } else {
+        final ({
+          double lat,
+          double lng,
+          double? accuracyM,
+          int fixedAtMs,
+          bool adjusted,
+        })?
+        resolved = await _resolvePinLocationViaFixOrAdjust(liveFix);
+        if (resolved == null || !mounted) return;
+        targetLat = resolved.lat;
+        targetLng = resolved.lng;
+        pinAccuracyM = resolved.accuracyM;
+        pinFixedAtMs = resolved.fixedAtMs;
+        pinAdjusted = resolved.adjusted;
+      }
+    }
+
+    final int targetCell10 = widget.dependencies.cellResolver.cellAt(
+      targetLat,
+      targetLng,
+      10,
+    );
+    final String? resolvedDongName =
+        widget.dependencies.conquestAssetDb
+            .findDongForCell(
+              cellRes10: targetCell10,
+              centerLat: targetLat,
+              centerLng: targetLng,
+            )
+            ?.name ??
+        _currentDongProgress?.dongName;
+
     final bool? saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -732,21 +948,85 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
         pickMethod: method,
         lat: targetLat,
         lng: targetLng,
-        dongName: _currentDongProgress?.dongName,
+        dongName: resolvedDongName,
         initialPlaceName: initialPlaceName,
-        accuracyM: method == PinPickMethod.myLocation
-            ? (liveFix?.accuracyM ?? 8.5)
-            : null,
-        fixedAtMs: method == PinPickMethod.myLocation
-            ? DateTime.now().millisecondsSinceEpoch
-            : null,
-        adjusted: method == PinPickMethod.myLocation ? false : null,
+        accuracyM: pinAccuracyM,
+        fixedAtMs: pinFixedAtMs,
+        adjusted: pinAdjusted,
       ),
     );
     if (saved == true && mounted) {
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('보물 핀이 저장되었습니다.')));
     }
+  }
+
+  void _showMockLocationBlockedSnackBar() {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('가짜 위치에서는 핀을 저장할 수 없어요.')));
+  }
+
+  Future<
+    ({double lat, double lng, double? accuracyM, int fixedAtMs, bool adjusted})?
+  >
+  _resolvePinLocationViaFixOrAdjust(LocationSample? liveFix) async {
+    setState(() => _isResolvingPinLocation = true);
+    CurrentLocationFix? fix;
+    try {
+      fix = await widget.dependencies.locationChannel.getCurrentLocation(
+        timeoutMs: 15000,
+      );
+    } catch (_) {
+      fix = null;
+    } finally {
+      if (mounted) {
+        setState(() => _isResolvingPinLocation = false);
+      }
+    }
+    if (!mounted) return null;
+
+    if (fix != null && fix.isMock) {
+      _showMockLocationBlockedSnackBar();
+      return null;
+    }
+    if (fix != null && fix.meetsPinAccuracy) {
+      return (
+        lat: fix.lat,
+        lng: fix.lng,
+        accuracyM: fix.accuracyM,
+        fixedAtMs: fix.fixedAtMs,
+        adjusted: false,
+      );
+    }
+
+    final double anchorLat = fix?.lat ?? liveFix?.lat ?? _currentLat;
+    final double anchorLng = fix?.lng ?? liveFix?.lng ?? _currentLng;
+    final double radiusMeters = (fix?.accuracyM ?? liveFix?.accuracyM ?? 100.0)
+        .clamp(30.0, 100.0)
+        .toDouble();
+
+    final PinAdjustResult? adjusted = await Navigator.of(context)
+        .push<PinAdjustResult>(
+          MaterialPageRoute<PinAdjustResult>(
+            builder: (_) => PinAdjustScreen(
+              anchorLat: anchorLat,
+              anchorLng: anchorLng,
+              radiusMeters: radiusMeters,
+            ),
+          ),
+        );
+    if (adjusted == null || !mounted) {
+      return null;
+    }
+    return (
+      lat: adjusted.lat,
+      lng: adjusted.lng,
+      accuracyM: fix?.accuracyM ?? liveFix?.accuracyM,
+      fixedAtMs: fix?.fixedAtMs ?? DateTime.now().millisecondsSinceEpoch,
+      adjusted: true,
+    );
   }
 
   Future<void> _openRegions() async {
@@ -804,6 +1084,7 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
       ),
     );
     // 계정과 백업에서 복원했으면 칸이 늘어 있다
+    await _recheckPermissionsAfterResume();
     await _refreshConquestHud();
     _fogMapController.refreshFog(immediate: true);
   }
@@ -936,6 +1217,8 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
                               ),
                         isDemoMode: isDemo,
                         onTap: _openRegions,
+                        animateFromRate: _levelUpAnimateFromRate,
+                        animationToken: _levelUpAnimationToken,
                       ),
                     ),
                   ),
@@ -968,6 +1251,39 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
                   ],
                 ),
               ],
+            ),
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 240),
+              transitionBuilder: (Widget child, Animation<double> animation) {
+                final Animation<Offset> slide =
+                    Tween<Offset>(
+                      begin: const Offset(0, -0.25),
+                      end: Offset.zero,
+                    ).animate(
+                      CurvedAnimation(
+                        parent: animation,
+                        curve: Curves.easeOutCubic,
+                      ),
+                    );
+                return FadeTransition(
+                  opacity: animation,
+                  child: SlideTransition(position: slide, child: child),
+                );
+              },
+              child: _activeLevelUp == null
+                  ? const SizedBox.shrink()
+                  : Padding(
+                      key: ValueKey<int>(_levelUpAnimationToken),
+                      padding: const EdgeInsets.only(top: AppSpacing.xs),
+                      child: ConquestLevelUpBanner(
+                        event: _activeLevelUp!,
+                        onViewRegions: () {
+                          _dismissLevelUp();
+                          _openRegions();
+                        },
+                        onDismiss: _dismissLevelUp,
+                      ),
+                    ),
             ),
             if (_showDevTools) _devTools(isDemo),
           ],
@@ -1015,63 +1331,113 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
     ),
   );
 
-  /// 와이어프레임 `04 지도 · 시작 전 (#ready)`.
-  Widget _readyPanel() => Padding(
-    padding: const EdgeInsets.fromLTRB(22, 22, 22, 0),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Text(
-          '탐험을 시작할까요?',
-          style: TextStyle(
-            color: AppColors.paper,
-            fontSize: 24,
-            fontWeight: FontWeight.w700,
-            letterSpacing: -0.4,
-          ),
-        ),
-        const SizedBox(height: 6),
-        const Text(
-          '탐험을 시작하면 걸음과 위치를 확인해요.',
-          style: TextStyle(color: AppColors.muted, fontSize: 14),
-        ),
-        const SizedBox(height: 18),
-        FilledButton(onPressed: _startExploration, child: const Text('탐험 시작')),
-        const SizedBox(height: 14),
-        const Divider(),
-        Row(
-          children: [
-            Expanded(
-              child: _SheetTab(
-                icon: AppIcons.diary,
-                label: '다이어리',
-                onTap: () => _openDiary(initialTabIndex: 0),
-              ),
-            ),
-            Expanded(
-              child: _SheetTab(
-                icon: Icons.hexagon_outlined,
-                label: '지역 정복률',
-                onTap: _openRegions,
-              ),
-            ),
-            Expanded(
-              child: ValueListenableBuilder<bool>(
-                valueListenable: widget.dependencies.backupService.needsBackup,
-                builder: (_, needsBackup, _) => _SheetTab(
-                  icon: Icons.settings_outlined,
-                  label: '설정',
-                  badgeLabel: needsBackup ? '백업 필요' : null,
-                  onTap: _openSettings,
+  /// 와이어프레임 `04 지도 · 시작 전 (#ready)` 및 `22 권한 거부 (#ready-denied)`.
+  Widget _readyPanel() {
+    final bool showLocationDenied =
+        _sourceMode == DataSourceMode.real && _locationPermissionDenied;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(22, 22, 22, 0),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (showLocationDenied) ...[
+            Row(
+              children: [
+                Container(
+                  width: 24,
+                  height: 24,
+                  decoration: const BoxDecoration(
+                    color: AppColors.amber,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.priority_high_rounded,
+                    size: 16,
+                    color: AppColors.onAccent,
+                  ),
                 ),
+                const SizedBox(width: AppSpacing.xs),
+                const Expanded(
+                  child: Text(
+                    '위치 권한이 꺼져 있어요',
+                    style: TextStyle(
+                      color: AppColors.paper,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.4,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              '탐험하려면 정밀 위치가 필요해요.',
+              style: TextStyle(color: AppColors.muted, fontSize: 14),
+            ),
+            const SizedBox(height: 18),
+            FilledButton(
+              onPressed: widget.dependencies.onboardingService.openAppSettings,
+              child: const Text('설정 열기'),
+            ),
+          ] else ...[
+            const Text(
+              '탐험을 시작할까요?',
+              style: TextStyle(
+                color: AppColors.paper,
+                fontSize: 24,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.4,
               ),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              '탐험을 시작하면 걸음과 위치를 확인해요.',
+              style: TextStyle(color: AppColors.muted, fontSize: 14),
+            ),
+            const SizedBox(height: 18),
+            FilledButton(
+              onPressed: _startExploration,
+              child: const Text('탐험 시작'),
             ),
           ],
-        ),
-      ],
-    ),
-  );
+          const SizedBox(height: 14),
+          const Divider(),
+          Row(
+            children: [
+              Expanded(
+                child: _SheetTab(
+                  icon: AppIcons.diary,
+                  label: '다이어리',
+                  onTap: () => _openDiary(initialTabIndex: 0),
+                ),
+              ),
+              Expanded(
+                child: _SheetTab(
+                  icon: Icons.hexagon_outlined,
+                  label: '지역 정복률',
+                  onTap: _openRegions,
+                ),
+              ),
+              Expanded(
+                child: ValueListenableBuilder<bool>(
+                  valueListenable:
+                      widget.dependencies.backupService.needsBackup,
+                  builder: (_, needsBackup, _) => _SheetTab(
+                    icon: Icons.settings_outlined,
+                    label: '설정',
+                    badgeLabel: needsBackup ? '백업 필요' : null,
+                    onTap: _openSettings,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 
   /// 와이어프레임 `01 지도 · 팀 명세 (#map)`.
   Widget _exploringPanel() {
@@ -1090,6 +1456,11 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
             onEndByAssistiveTech: _confirmStopExploration,
             onMyLocation: _moveToMyLocation,
             onResume: _isPaused ? _resumeExploration : null,
+            activityPermissionDenied:
+                _sourceMode == DataSourceMode.real && _activityPermissionDenied,
+            onOpenPermissionSettings:
+                widget.dependencies.onboardingService.openAppSettings,
+            pinLoading: _isResolvingPinLocation,
             playbackBar: demo == null
                 ? null
                 : _DemoPlaybackBar(

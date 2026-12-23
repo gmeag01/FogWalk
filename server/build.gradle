@@ -27,6 +27,8 @@ dependencies {
 	// Boot 4의 Jackson 3과 섞이지 않게 JSON 처리는 Gson 모듈을 쓴다
 	runtimeOnly 'io.jsonwebtoken:jjwt-gson:0.13.0'
 	runtimeOnly 'com.h2database:h2'
+	runtimeOnly 'org.postgresql:postgresql'
+
 	testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
