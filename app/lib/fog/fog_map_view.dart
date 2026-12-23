@@ -149,11 +149,13 @@ class FogMapView extends StatefulWidget {
   final void Function(String pinId)? onPinTapped;
 
   @override
-  State<FogMapView> createState() => _FogMapViewState();
+  State<FogMapView> createState() => FogMapViewState();
 }
 
-class _FogMapViewState extends State<FogMapView> {
+@visibleForTesting
+class FogMapViewState extends State<FogMapView> {
   late final FogOverlayController _overlayController;
+  late final NCameraPosition _initialCameraPosition;
 
   FogCellGeometry _resolveGeometry() {
     final FogCellGeometry? explicit = widget.geometry;
@@ -170,6 +172,10 @@ class _FogMapViewState extends State<FogMapView> {
   @override
   void initState() {
     super.initState();
+    _initialCameraPosition = NCameraPosition(
+      target: NLatLng(widget.currentLat, widget.currentLng),
+      zoom: 15.2,
+    );
     _overlayController = FogOverlayController(
       dependencies: widget.dependencies,
       sourceMode: widget.sourceMode,
@@ -185,6 +191,22 @@ class _FogMapViewState extends State<FogMapView> {
       onPinTapped: widget.onPinTapped,
     );
     widget.controller?._attach(_overlayController);
+  }
+
+  @visibleForTesting
+  NaverMapViewOptions buildMapOptions(double bottomPadding) {
+    return NaverMapViewOptions(
+      initialCameraPosition: _initialCameraPosition,
+      mapType: NMapType.basic,
+      indoorEnable: false,
+      consumeSymbolTapEvents: true,
+      rotationGesturesEnable: true,
+      compassEnable: false,
+      locationButtonEnable: false,
+      scaleBarEnable: false,
+      // 하단 시트가 네이버 로고와 내 위치를 가리지 않게 한다
+      contentPadding: EdgeInsets.only(bottom: bottomPadding),
+    );
   }
 
   @override
@@ -228,23 +250,7 @@ class _FogMapViewState extends State<FogMapView> {
       children: [
         Positioned.fill(
           child: NaverMap(
-            options: NaverMapViewOptions(
-              initialCameraPosition: NCameraPosition(
-                target: NLatLng(widget.currentLat, widget.currentLng),
-                zoom: 15.2,
-              ),
-              mapType: NMapType.basic,
-              indoorEnable: false,
-              consumeSymbolTapEvents: true,
-              rotationGesturesEnable: true,
-              compassEnable: false,
-              locationButtonEnable: false,
-              scaleBarEnable: false,
-              // 하단 시트가 네이버 로고와 내 위치를 가리지 않게 한다
-              contentPadding: EdgeInsets.only(
-                bottom: MediaQuery.paddingOf(context).bottom,
-              ),
-            ),
+            options: buildMapOptions(MediaQuery.paddingOf(context).bottom),
             onMapReady: (NaverMapController controller) {
               _overlayController.attach(controller);
             },
