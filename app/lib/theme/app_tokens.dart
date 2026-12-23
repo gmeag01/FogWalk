@@ -13,11 +13,9 @@ abstract final class AppColors {
   static const Color disabled = Color(0xFF9AA3AC); // text-disabled
   static const Color paper = Color(0xFF17202A); // text
   static const Color lime = Color(0xFF0A7A4A); // accent
-  static const Color limePressed = Color(0xFF085F3A);
   static const Color aqua = Color(0xFF1E7FC8); // info
   static const Color amber = Color(0xFF9A5B00); // warning
   static const Color red = Color(0xFFD93A3A); // danger
-  static const Color redPressed = Color(0xFFB92F2F);
 
   /// `lime`, `amber`, `red` 배경 위의 글자와 아이콘.
   static const Color onAccent = Color(0xFFFFFFFF);
@@ -51,9 +49,6 @@ abstract final class AppColors {
 
   /// 네이버 지도 위에 덮는 안개. 지도가 거의 흰색이라 [fog]로는 열린 곳과 구분되지 않는다.
   static const Color mapFog = Color(0xFFB4C0CB);
-  static const Color fogHexFill = Color(0xFFE3E7EB);
-  static const Color fogHexStroke = Color(0xFFD2D8DE);
-  static const Color pendingBorder = amber;
 
   static const Color modeWalking = lime;
   static const Color modeVehicle = aqua;
