@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'account/widgets/account_screen.dart';
 import 'app_dependencies.dart';
 import 'conquest/conquest_models.dart';
 import 'conquest/widgets/current_dong_conquest_banner.dart';
@@ -794,28 +793,19 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
     await _refreshConquestHud();
   }
 
-  Future<void> _openAccount() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => AccountScreen(
-          backupService: widget.dependencies.backupService,
-          source: _sourceMode,
-        ),
-      ),
-    );
-    // 복원했으면 칸이 늘어 있다
-    await _refreshConquestHud();
-    _fogMapController.refreshFog(immediate: true);
-  }
-
   Future<void> _openSettings() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => SettingsScreen(
           onboardingService: widget.dependencies.onboardingService,
+          backupService: widget.dependencies.backupService,
+          source: _sourceMode,
         ),
       ),
     );
+    // 계정과 백업에서 복원했으면 칸이 늘어 있다
+    await _refreshConquestHud();
+    _fogMapController.refreshFog(immediate: true);
   }
 
   @override
@@ -1070,18 +1060,11 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
               child: ValueListenableBuilder<bool>(
                 valueListenable: widget.dependencies.backupService.needsBackup,
                 builder: (_, needsBackup, _) => _SheetTab(
-                  icon: Icons.person_outline_rounded,
-                  label: '계정·백업',
+                  icon: Icons.settings_outlined,
+                  label: '설정',
                   badgeLabel: needsBackup ? '백업 필요' : null,
-                  onTap: _openAccount,
+                  onTap: _openSettings,
                 ),
-              ),
-            ),
-            Expanded(
-              child: _SheetTab(
-                icon: Icons.settings_outlined,
-                label: '설정',
-                onTap: _openSettings,
               ),
             ),
           ],

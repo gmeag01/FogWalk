@@ -47,13 +47,8 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
 
-    // 설정 목록에서 사용자 정보와 권한 화면으로 들어간다
+    // 설정 목록에서 권한 화면으로 들어간다
     await tester.tap(find.text('설정'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('사용자 정보'));
-    await tester.pumpAndSettle();
-    expect(find.text('아직 준비 중이에요.'), findsOneWidget);
-    await tester.pageBack();
     await tester.pumpAndSettle();
     await tester.tap(find.text('권한'));
     await tester.pumpAndSettle();
