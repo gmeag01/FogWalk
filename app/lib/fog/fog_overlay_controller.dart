@@ -17,6 +17,7 @@ import 'fog_merger.dart';
 import 'fog_models.dart';
 import 'fog_overlay_differ.dart';
 import 'fog_region_builder.dart';
+import 'fog_soft_edge.dart';
 import 'map_symbols.dart';
 
 /// 네이버 지도 위 역안개·지나친 칸·보류 칸·핀·현위치 오버레이를 플리커링 없이 동기화한다.
@@ -46,7 +47,7 @@ final class FogOverlayController {
            previewModeNotifier ??
            ValueNotifier<FogDevPreviewMode>(FogDevPreviewMode.live),
        showCellBordersNotifier =
-           showCellBordersNotifier ?? ValueNotifier<bool>(true),
+           showCellBordersNotifier ?? ValueNotifier<bool>(false),
        _ownsZoomNotifier = zoomNotifier == null,
        _ownsStatsNotifier = statsNotifier == null,
        _ownsPreviewModeNotifier = previewModeNotifier == null,
@@ -256,10 +257,8 @@ final class FogOverlayController {
     required double mainOpacity,
     required double passedOpacity,
   }) {
-    final Color nextMain = _config.fogBaseColor.withValues(alpha: mainOpacity);
-    final Color nextPassed = _config.fogBaseColor.withValues(
-      alpha: passedOpacity,
-    );
+    final Color nextMain = _config.layerColor(mainOpacity);
+    final Color nextPassed = _config.layerColor(passedOpacity);
 
     for (final MapEntry<String, NPolygonOverlay> entry
         in _activeFogPolygons.entries) {
@@ -268,7 +267,7 @@ final class FogOverlayController {
       if (prevSpec == null) continue;
 
       final Color? nextColor;
-      if (id == 'fog_main' || id.startsWith('fog_void_')) {
+      if (id.startsWith('fog_main') || id.startsWith('fog_void_')) {
         nextColor = nextMain;
       } else if (id.startsWith('fog_passed_')) {
         nextColor = nextPassed;
@@ -641,25 +640,11 @@ final class FogOverlayController {
             FogMergeRequest(rings: holeRings, viewportBounds: viewportBounds),
           );
 
-    final List<FogPolygonSpec> specs = <FogPolygonSpec>[
-      FogPolygonSpec(
-        id: 'fog_main',
-        coords: _geometry.koreaOuterRectCw(),
-        holes: mergeResult.outerHoles,
-        color: _config.mainFogColor,
-        outlineWidth: 0,
-        zIndex: _config.fogGlobalZIndex,
-      ),
-      for (int i = 0; i < mergeResult.voidPolygons.length; i++)
-        FogPolygonSpec(
-          id: 'fog_void_$i',
-          coords: mergeResult.voidPolygons[i].coords,
-          holes: mergeResult.voidPolygons[i].islandHoles,
-          color: _config.mainFogColor,
-          outlineWidth: 0,
-          zIndex: _config.fogGlobalZIndex,
-        ),
-    ];
+    final List<FogPolygonSpec> specs = FogSoftEdge.mainFog(
+      merge: mergeResult,
+      outerRectCw: _geometry.koreaOuterRectCw(),
+      config: _config,
+    );
 
     double totalMergeMs = mergeResult.elapsedMillis;
 
@@ -696,7 +681,7 @@ final class FogOverlayController {
       }
     }
 
-    // 5. 지나친 칸 반투명 안개 + 민트 테두리
+    // 5. 지나친 칸은 옅은 안개로 덮는다.
     if (effectivePassedHexes.isNotEmpty) {
       final List<List<FogGeoPoint>> passedRings = effectivePassedHexes
           .map((int c) => _geometry.cellRingCcw(c, resolution: resolution))
@@ -707,22 +692,7 @@ final class FogOverlayController {
         FogMergeRequest(rings: passedRings, viewportBounds: viewportBounds),
       );
       totalMergeMs += passedMerge.elapsedMillis;
-      final List<FogFilledPolygon> passedPolys = FogMerger.toFilledPolygons(
-        passedMerge,
-      );
-      for (int i = 0; i < passedPolys.length; i++) {
-        specs.add(
-          FogPolygonSpec(
-            id: 'fog_passed_$i',
-            coords: passedPolys[i].coordsCw,
-            holes: passedPolys[i].holesCcw,
-            color: _config.passedFogColor,
-            outlineColor: _config.passedOutlineColor,
-            outlineWidth: _config.passedOutlineWidth,
-            zIndex: _config.fogGlobalZIndex + 1,
-          ),
-        );
-      }
+      specs.addAll(FogSoftEdge.passedFog(merge: passedMerge, config: _config));
     }
 
     // 6. 개발·검증용 개별 육각 칸 경계선 (해금·지나친 칸 각 최대 maxRenderedCellOutlines개)

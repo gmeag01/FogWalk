@@ -23,7 +23,9 @@ final class FogMapController {
       ValueNotifier<FogRenderStats>(FogRenderStats.initial);
   final ValueNotifier<FogDevPreviewMode> previewModeNotifier =
       ValueNotifier<FogDevPreviewMode>(FogDevPreviewMode.live);
-  final ValueNotifier<bool> showCellBordersNotifier = ValueNotifier<bool>(true);
+  final ValueNotifier<bool> showCellBordersNotifier = ValueNotifier<bool>(
+    false,
+  );
 
   ValueListenable<double> get zoomListenable => zoomNotifier;
   ValueListenable<FogRenderStats> get statsListenable => statsNotifier;

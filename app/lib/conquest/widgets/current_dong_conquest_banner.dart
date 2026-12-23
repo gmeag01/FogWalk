@@ -55,7 +55,7 @@ class CurrentDongConquestBanner extends StatelessWidget {
                   Text(
                     regionLabel,
                     style: const TextStyle(
-                      color: AppColors.muted,
+                      color: AppColors.paper,
                       fontSize: 14,
                     ),
                   ),
@@ -110,14 +110,11 @@ class CurrentDongConquestBanner extends StatelessWidget {
                         children: [
                           TextSpan(
                             text: '${next.remainingCells}칸',
-                            style: const TextStyle(
-                              color: AppColors.paper,
-                              fontWeight: FontWeight.w700,
-                            ),
+                            style: const TextStyle(fontWeight: FontWeight.w700),
                           ),
                         ],
                       ),
-                style: const TextStyle(color: AppColors.muted, fontSize: 12),
+                style: const TextStyle(color: AppColors.paper, fontSize: 12),
               ),
             ],
           ),

@@ -48,6 +48,9 @@ abstract final class AppColors {
 
   // 안개 / 이동 상태 전용 색상
   static const Color fog = Color(0xFFE8EBEE);
+
+  /// 네이버 지도 위에 덮는 안개. 지도가 거의 흰색이라 [fog]로는 열린 곳과 구분되지 않는다.
+  static const Color mapFog = Color(0xFFB4C0CB);
   static const Color fogHexFill = Color(0xFFE3E7EB);
   static const Color fogHexStroke = Color(0xFFD2D8DE);
   static const Color pendingBorder = amber;
