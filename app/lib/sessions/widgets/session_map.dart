@@ -14,12 +14,16 @@ class RouteBackgroundMap extends StatefulWidget {
     required this.viewport,
     required this.onLoaded,
     this.interactive = false,
+    this.logoBottom = 0,
   });
 
   final RouteViewport viewport;
 
   /// 밀고 확대할 수 있게 한다.
   final bool interactive;
+
+  /// 아래를 덮는 시트 높이. 네이버 로고를 그만큼 올린다.
+  final double logoBottom;
 
   /// 지도가 다 그려진 뒤 한 번 부른다. 오프라인이면 부르지 않는다.
   final void Function(NaverMapController controller) onLoaded;
@@ -46,6 +50,9 @@ class _RouteBackgroundMapState extends State<RouteBackgroundMap> {
         tiltGesturesEnable: false,
         stopGesturesEnable: widget.interactive,
         scaleBarEnable: false,
+        logoMargin:
+            NaverMapViewOptions.defaultLogoMargin +
+            EdgeInsets.only(bottom: widget.logoBottom),
       ),
       onMapReady: (NaverMapController c) => _controller = c,
       onMapLoaded: () {
@@ -60,29 +67,43 @@ class _RouteBackgroundMapState extends State<RouteBackgroundMap> {
 /// 요약 화면의 경로 그림. 지도를 불러오기 전이나 오프라인에서는 경로와 칸만 보인다(SES-3).
 /// 누르면 [RouteMapScreen]으로 크게 연다.
 class SessionMap extends StatefulWidget {
-  const SessionMap({super.key, required this.route, required this.newCells});
+  const SessionMap({
+    super.key,
+    required this.route,
+    required this.newCells,
+    this.pins = const <LatLng>[],
+    this.coveredBottom = 0,
+  });
 
   final List<LatLng> route;
   final List<LatLng> newCells;
+  final List<LatLng> pins;
+
+  /// 아래를 덮는 시트 높이. 경로와 네이버 로고를 그 위에 둔다.
+  final double coveredBottom;
 
   @override
   State<SessionMap> createState() => _SessionMapState();
 }
 
 class _SessionMapState extends State<SessionMap> {
-  // 아래 여백은 네이버 로고를 가리지 않는 높이다
-  static const EdgeInsets _padding = EdgeInsets.fromLTRB(24, 24, 24, 40);
-
   bool _mapLoaded = false;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (BuildContext context, BoxConstraints constraints) {
+      // 위는 상태 표시줄, 아래는 네이버 로고를 피한다
+      final EdgeInsets padding = EdgeInsets.fromLTRB(
+        40,
+        MediaQuery.paddingOf(context).top + 28,
+        40,
+        widget.coveredBottom + 40,
+      );
       final RouteViewport? viewport = RouteViewport.fit(
         route: widget.route,
         newCells: widget.newCells,
         size: constraints.biggest,
-        padding: _padding,
+        padding: padding,
       );
       return Stack(
         fit: StackFit.expand,
@@ -90,26 +111,27 @@ class _SessionMapState extends State<SessionMap> {
           if (NaverMapBootstrap.isInitialized && viewport != null)
             RouteBackgroundMap(
               viewport: viewport,
+              logoBottom: widget.coveredBottom,
               onLoaded: (_) {
                 if (mounted) setState(() => _mapLoaded = true);
               },
             ),
-          if (!_mapLoaded) const ColoredBox(color: AppColors.panel),
+          if (!_mapLoaded) const ColoredBox(color: AppColors.fog),
           SessionSketch(
             route: widget.route,
             newCells: widget.newCells,
-            routeColor: _mapLoaded ? RouteMapColors.route : AppColors.lime,
-            cellColor: _mapLoaded ? RouteMapColors.cell : AppColors.raised,
-            routeOutline: _mapLoaded ? RouteMapColors.outline : null,
-            padding: _padding,
+            routeColor: RouteMapColors.route,
+            routeOutline: RouteMapColors.outline,
+            padding: padding,
             showEnds: true,
+            pins: widget.pins,
           ),
           Positioned(
-            right: AppSpacing.sm,
-            bottom: AppSpacing.sm,
-            child: Icon(
+            right: AppSpacing.md,
+            bottom: widget.coveredBottom + AppSpacing.sm,
+            child: const Icon(
               Icons.open_in_full_rounded,
-              color: _mapLoaded ? AppColors.ink : AppColors.paper,
+              color: AppColors.paper,
               size: 20,
             ),
           ),
@@ -125,6 +147,7 @@ class _SessionMapState extends State<SessionMap> {
                   builder: (_) => RouteMapScreen(
                     route: widget.route,
                     newCells: widget.newCells,
+                    pins: widget.pins,
                   ),
                 ),
               ),

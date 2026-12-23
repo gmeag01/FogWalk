@@ -11,6 +11,8 @@ import 'package:app/unlock/trace_io.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'explore_actions.dart';
+
 class _TestRealLocationSource implements LocationSource {
   final StreamController<TraceEvent> _controller =
       StreamController<TraceEvent>.broadcast();
@@ -54,7 +56,7 @@ class _TestRealLocationSource implements LocationSource {
 
 void main() {
   testWidgets(
-    'S10 REAL 모드 전체 흐름: 탐험 ON → 위치·걸음 해금 → 상태 배지·정복률 갱신 → 탐험 OFF → 요약 화면',
+    'S10 REAL 모드 전체 흐름: 탐험 시작 → 위치·걸음 해금 → 상태 배지·정복률 갱신 → 탐험 끝내기 → 요약 화면',
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(412, 915);
       tester.view.devicePixelRatio = 1.0;
@@ -83,13 +85,14 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
-      // 기본 REAL 모드 확인 후 탐험 ON
+      // 기본 REAL 모드 확인 후 탐험 시작
+      await tester.openDevTools();
       expect(find.text('REAL'), findsOneWidget);
-      await tester.tap(find.text('탐험 ON'));
+      await tester.tap(find.text('탐험 시작'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
-      expect(find.text('탐험 OFF'), findsOneWidget);
+      expect(find.text('길게 눌러 끝내기'), findsOneWidget);
       expect(fakeSource.isRunning, isTrue);
 
       // 성수동 도보 → 버스 → 도보 트레이스 전체 주입
@@ -101,17 +104,18 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      // 마지막 구간은 도보 상태이므로 도보 탐험/기록 배지가 표시되어야 한다.
-      expect(find.text('도보 기록 중'), findsOneWidget);
+      // 마지막 구간은 도보 상태이고, 방금 들어선 칸은 해금 확인을 기다린다.
+      expect(find.text('해금 확인 중 (2칸)'), findsOneWidget);
+      expect(find.text('오늘 새 칸 +13'), findsOneWidget);
 
-      // 탐험 OFF → 세션 저장 후 요약 화면으로 이동
-      await tester.tap(find.text('탐험 OFF'));
+      // 탐험 끝내기 → 세션 저장 후 요약 화면으로 이동
+      await tester.holdToEnd();
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 400)),
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('탐험 요약'), findsOneWidget);
+      expect(find.text('공유 카드 만들기'), findsOneWidget);
       expect(fakeSource.isRunning, isFalse);
 
       await tester.pumpWidget(const SizedBox.shrink());

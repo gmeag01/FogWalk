@@ -1,322 +1,207 @@
-import 'dart:io';
-
 import 'package:material_ui/material_ui.dart';
 
 import '../../conquest/conquest_asset_db.dart';
-import '../../conquest/conquest_models.dart';
 import '../../conquest/conquest_service.dart';
 import '../../conquest/widgets/conquest_summary_view.dart';
 import '../../data/database/app_database.dart';
 import '../../data/models/data_source_mode.dart';
 import '../../data/repositories/session_repository.dart';
 import '../../onboarding/onboarding_service.dart';
-import '../../sessions/session_summary.dart';
-import '../../sessions/widgets/session_summary_screen.dart';
+import '../../sessions/widgets/session_timeline.dart';
 import '../../theme/app_icons.dart';
+import '../../theme/app_theme.dart';
 import '../../theme/app_tokens.dart';
 import '../../theme/fold_constrained_layout.dart';
 import '../naver_map_launcher.dart';
 import '../pin_service.dart';
 import 'pin_editor_sheet.dart';
+import 'pin_photo.dart';
 
 /// 와이어프레임 `11 다이어리 · 기록 (#diary)` & `12 다이어리 · 핀 (#pins)` & `05 정복률`.
 ///
-/// - 상단 3탭(`탐험 기록`, `저장한 핀`, `정복률`) + `lime` 3px 밑줄
-/// - 하단 `[지도로 돌아가기]` (`raised #204055`, 56pt)
-class DiaryScreen extends StatefulWidget {
+/// 배치는 DESIGN.md 11-3을 따른다. 정복률 탭에서 고른 동의 가운데 좌표를 돌려줄 수 있다.
+class DiaryScreen extends StatelessWidget {
   const DiaryScreen({
     super.key,
     required this.source,
     required this.pinService,
     required this.conquestService,
-    this.sessionRepository,
+    required this.sessionRepository,
+    required this.onBackToMap,
     this.onboardingService,
+    this.currentDongCode,
     this.initialTabIndex = 0,
-    this.showHeader = false,
     this.onAddPinRequested,
-    this.onBackToMap,
   });
 
   final DataSourceMode source;
   final PinService pinService;
   final ConquestService conquestService;
-  final SessionRepository? sessionRepository;
+  final SessionRepository sessionRepository;
   final OnboardingService? onboardingService;
+  final String? currentDongCode;
   final int initialTabIndex;
-  final bool showHeader;
   final VoidCallback? onAddPinRequested;
-  final VoidCallback? onBackToMap;
+  final VoidCallback onBackToMap;
 
   @override
-  State<DiaryScreen> createState() => _DiaryScreenState();
-}
-
-class _DiaryScreenState extends State<DiaryScreen> {
-  late Future<ConquestSummary> _summaryFuture;
-
-  @override
-  void initState() {
-    super.initState();
-    _summaryFuture = widget.conquestService.getConquestSummary(widget.source);
-  }
-
-  @override
-  void didUpdateWidget(covariant DiaryScreen oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.source != widget.source) {
-      _refreshSummary();
-    }
-  }
-
-  void _refreshSummary() {
-    setState(() {
-      _summaryFuture = widget.conquestService.getConquestSummary(widget.source);
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final Widget content = DefaultTabController(
-      length: 3,
-      initialIndex: widget.initialTabIndex.clamp(0, 2),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(
-            color: AppColors.ink,
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.page),
-            child: const TabBar(
-              indicatorColor: AppColors.lime,
-              indicatorWeight: 3,
-              indicatorSize: TabBarIndicatorSize.label,
-              dividerColor: AppColors.divider,
-              labelColor: AppColors.lime,
-              unselectedLabelColor: AppColors.muted,
-              labelStyle: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-              unselectedLabelStyle: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-              ),
-              tabs: [
-                Tab(text: '탐험 기록'),
-                Tab(text: '저장한 핀'),
-                Tab(text: '정복률'),
-              ],
-            ),
-          ),
-          Expanded(
-            child: TabBarView(
-              children: [
-                _SessionHistoryTab(
-                  source: widget.source,
-                  sessionRepository: widget.sessionRepository,
-                  conquestAssetDb: widget.conquestService.assetDb,
-                ),
-                _PinListTab(
-                  source: widget.source,
-                  pinService: widget.pinService,
-                  onboardingService: widget.onboardingService,
-                  onAddPinRequested: widget.onAddPinRequested,
-                ),
-                FutureBuilder<ConquestSummary>(
-                  future: _summaryFuture,
-                  builder: (context, snapshot) {
-                    if (snapshot.connectionState == ConnectionState.waiting) {
-                      return const Center(child: CircularProgressIndicator());
-                    }
-                    final ConquestSummary? summary = snapshot.data;
-                    if (summary == null) {
-                      return const Center(child: Text('정복률 정보를 불러오지 못했습니다.'));
-                    }
-                    return RefreshIndicator(
-                      onRefresh: () async => _refreshSummary(),
-                      child: ConquestSummaryView(
-                        summary: summary,
-                        isDemoMode: widget.source == DataSourceMode.demo,
-                      ),
-                    );
-                  },
-                ),
-              ],
-            ),
-          ),
-          if (widget.onBackToMap != null)
-            SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.page,
-                  AppSpacing.xs,
-                  AppSpacing.page,
-                  AppSpacing.md,
-                ),
-                child: OutlinedButton(
-                  onPressed: widget.onBackToMap,
-                  child: const Text('지도로 돌아가기'),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-
-    if (!widget.showHeader) {
-      return content;
-    }
-
-    return Scaffold(
+  Widget build(BuildContext context) => DefaultTabController(
+    length: 3,
+    initialIndex: initialTabIndex.clamp(0, 2),
+    child: Scaffold(
       backgroundColor: AppColors.ink,
-      appBar: AppBar(title: const Text('다이어리'), centerTitle: true),
-      body: FoldConstrainedLayout(child: content),
-    );
-  }
+      appBar: largeTitleAppBar('다이어리'),
+      body: FoldConstrainedLayout(
+        child: SafeArea(
+          top: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 22),
+                child: TabBar(
+                  isScrollable: true,
+                  tabAlignment: TabAlignment.start,
+                  labelPadding: EdgeInsets.only(right: 22),
+                  // 밑줄이 글자 폭에만 그어지게 오른쪽 간격을 뺀다
+                  indicatorPadding: EdgeInsets.only(right: 22),
+                  indicatorSize: TabBarIndicatorSize.tab,
+                  indicator: UnderlineTabIndicator(
+                    borderSide: BorderSide(color: AppColors.paper, width: 2),
+                  ),
+                  dividerColor: AppColors.divider,
+                  labelColor: AppColors.paper,
+                  unselectedLabelColor: AppColors.muted,
+                  labelStyle: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  unselectedLabelStyle: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  tabs: [
+                    Tab(text: '기록'),
+                    Tab(text: '핀'),
+                    Tab(text: '정복률'),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: TabBarView(
+                  children: [
+                    _SessionHistoryTab(
+                      source: source,
+                      sessionRepository: sessionRepository,
+                      conquestAssetDb: conquestService.assetDb,
+                      pinService: pinService,
+                      onboardingService: onboardingService,
+                      onStartExploring: onBackToMap,
+                    ),
+                    _PinListTab(
+                      source: source,
+                      pinService: pinService,
+                      onboardingService: onboardingService,
+                      onAddPinRequested: onAddPinRequested,
+                    ),
+                    ConquestSummaryView(
+                      source: source,
+                      conquestService: conquestService,
+                      sessionRepository: sessionRepository,
+                      currentDongCode: currentDongCode,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// 와이어프레임 `11 다이어리 · 기록 (#diary)` 탭.
-class _SessionHistoryTab extends StatelessWidget {
+class _SessionHistoryTab extends StatefulWidget {
   const _SessionHistoryTab({
     required this.source,
     required this.sessionRepository,
     required this.conquestAssetDb,
+    required this.pinService,
+    required this.onboardingService,
+    required this.onStartExploring,
   });
 
   final DataSourceMode source;
-  final SessionRepository? sessionRepository;
+  final SessionRepository sessionRepository;
   final ConquestAssetDb conquestAssetDb;
+  final PinService pinService;
+  final OnboardingService? onboardingService;
+  final VoidCallback onStartExploring;
 
   @override
-  Widget build(BuildContext context) {
-    final SessionRepository? repo = sessionRepository;
-    if (repo == null) {
-      return const _DiaryEmptyState(
-        icon: AppIcons.walk,
-        title: '탐험 기록이 아직 없습니다.',
-        description: '지도에서 탐험 ON → OFF를 완료하면\n도보 거리와 해금 칸 기록이 여기에 쌓여요.',
-      );
-    }
-
-    return StreamBuilder<List<ExplorationSession>>(
-      stream: repo.watchSessions(source),
-      builder: (context, snapshot) {
-        final List<ExplorationSession> sessions =
-            snapshot.data ?? const <ExplorationSession>[];
-        if (sessions.isEmpty) {
-          return const _DiaryEmptyState(
-            icon: AppIcons.walk,
-            title: '탐험 기록이 아직 없습니다.',
-            description: '지도에서 탐험 ON → OFF를 완료하면\n도보 거리와 해금 칸 기록이 여기에 쌓여요.',
-          );
-        }
-
-        // 월별 그룹 헤더 + 카드 렌더링
-        final List<Widget> children = <Widget>[];
-        int? lastMonth;
-        for (final ExplorationSession s in sessions) {
-          final DateTime dt = DateTime.fromMillisecondsSinceEpoch(s.startedAt);
-          if (lastMonth != dt.month) {
-            if (children.isNotEmpty) {
-              children.add(const SizedBox(height: AppSpacing.md));
-            }
-            children.add(
-              Padding(
-                padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                child: Text(
-                  '${dt.month}월',
-                  style: const TextStyle(
-                    color: AppColors.paper,
-                    fontSize: 23,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            );
-            lastMonth = dt.month;
-          }
-
-          final String? topDongCode = topDongGain(s)?.key;
-          final String? dongName = topDongCode == null
-              ? null
-              : conquestAssetDb.getDong(topDongCode)?.name;
-          children.add(
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Material(
-                color: AppColors.panel,
-                borderRadius: BorderRadius.circular(AppRadius.card),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(AppRadius.card),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => SessionSummaryScreen(
-                        sessionId: s.id,
-                        sessionRepository: repo,
-                        conquestAssetDb: conquestAssetDb,
-                      ),
-                    ),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 15,
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                dongName ?? '새로 연 칸 ${s.newCells}칸',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: AppColors.paper,
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                '${formatDate(s.startedAt)}   ·   ${formatWalkTime(s.walkDurationS)}',
-                                style: const TextStyle(
-                                  color: AppColors.muted,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Text(
-                          formatKm(s.walkDistanceM),
-                          style: const TextStyle(
-                            color: AppColors.lime,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        const Icon(
-                          Icons.chevron_right_rounded,
-                          color: AppColors.muted,
-                          size: 20,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          );
-        }
-
-        return ListView(
-          padding: const EdgeInsets.all(AppSpacing.page),
-          children: children,
-        );
-      },
-    );
-  }
+  State<_SessionHistoryTab> createState() => _SessionHistoryTabState();
 }
+
+class _SessionHistoryTabState extends State<_SessionHistoryTab> {
+  late final Stream<List<ExplorationSession>> _sessions = widget
+      .sessionRepository
+      .watchSessions(widget.source);
+  late final Stream<List<PinViewItem>> _pins = widget.pinService
+      .watchActivePins(widget.source);
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<List<ExplorationSession>>(
+    stream: _sessions,
+    builder: (context, sessions) {
+      final List<ExplorationSession>? items = sessions.data;
+      if (items == null) return const SizedBox.shrink();
+      if (items.isEmpty) {
+        return _DiaryEmptyState(
+          icon: AppIcons.walk,
+          title: '아직 탐험 기록이 없어요.',
+          description: '걸으면 여기에 쌓여요.',
+          actionLabel: '탐험하러 가기',
+          onAction: widget.onStartExploring,
+        );
+      }
+      return StreamBuilder<List<PinViewItem>>(
+        stream: _pins,
+        builder: (context, pins) => SessionTimeline(
+          sessions: items,
+          pins: pins.data ?? const <PinViewItem>[],
+          sessionRepository: widget.sessionRepository,
+          conquestAssetDb: widget.conquestAssetDb,
+          pinService: widget.pinService,
+          onPinTap: (PinViewItem item) => _openPinDetail(
+            context,
+            item: item,
+            pinService: widget.pinService,
+            source: widget.source,
+            onboardingService: widget.onboardingService,
+          ),
+        ),
+      );
+    },
+  );
+}
+
+void _openPinDetail(
+  BuildContext context, {
+  required PinViewItem item,
+  required PinService pinService,
+  required DataSourceMode source,
+  required OnboardingService? onboardingService,
+}) => Navigator.of(context).push(
+  MaterialPageRoute<void>(
+    builder: (_) => PinDetailScreen(
+      item: item,
+      pinService: pinService,
+      source: source,
+      onboardingService: onboardingService,
+    ),
+  ),
+);
 
 /// 와이어프레임 `12 다이어리 · 핀 (#pins)` 탭.
 class _PinListTab extends StatelessWidget {
@@ -341,8 +226,8 @@ class _PinListTab extends StatelessWidget {
         if (items.isEmpty) {
           return _DiaryEmptyState(
             icon: AppIcons.pin,
-            title: '저장된 보물 핀이 아직 없습니다.',
-            description: '지도를 길게 누르거나 내 위치에 핀을 저장해\n나만의 탐험 다이어리를 채워보세요.',
+            title: '아직 남긴 핀이 없어요.',
+            description: '지도를 길게 누르거나 내 위치에 핀을 남겨 보세요.',
             actionLabel: onAddPinRequested != null ? '첫 보물 핀 남기기' : null,
             onAction: onAddPinRequested,
           );
@@ -351,93 +236,41 @@ class _PinListTab extends StatelessWidget {
         final PinViewItem featured = items.first;
 
         return ListView(
-          padding: const EdgeInsets.all(AppSpacing.page),
+          padding: const EdgeInsets.all(22),
           children: [
             // 와이어프레임 12: 상단 대표 핀 프리뷰(190pt, rx 20)
             GestureDetector(
               onTap: () => _openDetail(context, featured),
-              child: _FeaturedPinPreview(
-                relativePath: featured.pin.photoPath,
+              child: PinPhoto(
+                item: featured,
                 pinService: pinService,
+                width: double.infinity,
+                height: 190,
+                radius: AppRadius.lg,
               ),
             ),
             const SizedBox(height: 12),
-            ...items.map(
-              (PinViewItem item) => Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: _PinCard(
-                  item: item,
-                  onTap: () => _openDetail(context, item),
-                ),
-              ),
-            ),
+            for (final PinViewItem item in items) ...[
+              _PinRow(item: item, onTap: () => _openDetail(context, item)),
+              const Divider(),
+            ],
           ],
         );
       },
     );
   }
 
-  void _openDetail(BuildContext context, PinViewItem item) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => PinDetailScreen(
-          item: item,
-          pinService: pinService,
-          source: source,
-          onboardingService: onboardingService,
-        ),
-      ),
-    );
-  }
+  void _openDetail(BuildContext context, PinViewItem item) => _openPinDetail(
+    context,
+    item: item,
+    pinService: pinService,
+    source: source,
+    onboardingService: onboardingService,
+  );
 }
 
-class _FeaturedPinPreview extends StatelessWidget {
-  const _FeaturedPinPreview({
-    required this.relativePath,
-    required this.pinService,
-  });
-
-  final String? relativePath;
-  final PinService pinService;
-
-  @override
-  Widget build(BuildContext context) {
-    return FutureBuilder<File?>(
-      future: pinService.resolvePhotoFile(relativePath),
-      builder: (context, snapshot) {
-        final File? file = snapshot.data;
-        if (file != null) {
-          return ClipRRect(
-            borderRadius: BorderRadius.circular(AppRadius.lg),
-            child: Image.file(
-              file,
-              height: 190,
-              width: double.infinity,
-              fit: BoxFit.cover,
-            ),
-          );
-        }
-        return Container(
-          height: 160,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(AppRadius.lg),
-            gradient: const LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: <Color>[Color(0xFF254952), Color(0xFF152E40)],
-            ),
-          ),
-          child: const Center(
-            child: Icon(AppIcons.pin, size: 40, color: AppColors.lime),
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _PinCard extends StatelessWidget {
-  const _PinCard({required this.item, required this.onTap});
+class _PinRow extends StatelessWidget {
+  const _PinRow({required this.item, required this.onTap});
 
   final PinViewItem item;
   final VoidCallback onTap;
@@ -451,13 +284,11 @@ class _PinCard extends StatelessWidget {
         '${item.dongName ?? item.pickMethod.label}   ·   ${created.month}월 ${created.day}일';
 
     return Material(
-      color: AppColors.panel,
-      borderRadius: BorderRadius.circular(AppRadius.card),
+      type: MaterialType.transparency,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(AppRadius.card),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
+          padding: const EdgeInsets.symmetric(vertical: 15),
           child: Row(
             children: [
               Expanded(
@@ -527,7 +358,7 @@ class _DiaryEmptyState extends StatelessWidget {
                 borderRadius: BorderRadius.circular(AppRadius.lg),
                 border: Border.all(color: AppColors.edge),
               ),
-              child: Icon(icon, size: 30, color: AppColors.lime),
+              child: Icon(icon, size: 30, color: AppColors.muted),
             ),
             const SizedBox(height: AppSpacing.md),
             Text(title, style: Theme.of(context).textTheme.titleMedium),
@@ -539,9 +370,9 @@ class _DiaryEmptyState extends StatelessWidget {
             ),
             if (actionLabel != null && onAction != null) ...[
               const SizedBox(height: AppSpacing.lg),
-              FilledButton.icon(
+              OutlinedButton.icon(
                 onPressed: onAction,
-                icon: const Icon(AppIcons.pinAdd, size: 18),
+                icon: Icon(icon, size: 18),
                 label: Text(actionLabel!),
               ),
             ],
@@ -637,9 +468,12 @@ class PinDetailScreen extends StatelessWidget {
                 Expanded(
                   child: ListView(
                     children: [
-                      _FeaturedPinPreview(
-                        relativePath: item.pin.photoPath,
+                      PinPhoto(
+                        item: item,
                         pinService: pinService,
+                        width: double.infinity,
+                        height: 190,
+                        radius: AppRadius.lg,
                       ),
                       const SizedBox(height: AppSpacing.lg),
                       Text(

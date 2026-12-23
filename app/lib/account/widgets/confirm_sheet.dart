@@ -81,7 +81,7 @@ class _ConfirmSheetState extends State<ConfirmSheet> {
                         dimension: 20,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: AppColors.ink,
+                          color: AppColors.onAccent,
                           semanticsLabel: widget.busyLabel,
                         ),
                       )

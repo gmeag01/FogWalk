@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/painting.dart';
 
 import '../conquest/conquest_models.dart';
@@ -5,25 +7,28 @@ import '../theme/app_tokens.dart';
 import 'fog_models.dart';
 
 /// 안개 렌더러 시각·타이밍 설정 (S1 PoC S25 Edge 실측 기본값).
+///
+/// 색과 불투명도는 라이트 테마 값이다(DESIGN.md 2-2).
 final class FogRenderConfig {
   const FogRenderConfig({
-    this.fogBaseColor = AppColors.panel,
-    this.regionalFogBaseColor = const Color(0xFF28465C),
-    this.mainFogOpacity = 0.45,
-    this.passedFogOpacity = 0.25,
-    this.passedOutlineColor = const Color(0xBB68DED4),
-    this.passedOutlineWidth = 1.2,
-    this.pendingFillColor = const Color(0x28FFCB78),
+    this.fogBaseColor = AppColors.mapFog,
+    this.regionalFogBaseColor = AppColors.mapFog,
+    this.mainFogOpacity = 0.88,
+    this.passedFogOpacity = 0.48,
+    this.fogEdgeInsets = const <double>[-0.2, -0.1, 0, 0.1, 0.2],
+    this.passedOutlineColor = const Color(0x991E7FC8),
+    this.pendingFillColor = const Color(0x1F9A5B00),
     this.pendingOutlineColor = AppColors.amber,
     this.pendingOutlineWidth = 2.4,
-    this.regionOutlineColor = const Color(0x886C91A8),
+    this.regionOutlineColor = const Color(0x888C96A0),
     this.regionOutlineWidth = 0.7,
-    this.cellOutlineColor = const Color(0x88C2FF75),
-    this.parentOutlineColor = const Color(0xBB68DED4),
+    this.cellOutlineColor = const Color(0x4D0A7A4A),
+    this.parentOutlineColor = const Color(0x4D0A7A4A),
     this.cellOutlineWidth = 1.0,
     this.fogGlobalZIndex = 5,
     this.cellOutlineGlobalZIndex = 7,
     this.pendingGlobalZIndex = 10,
+    this.routeGlobalZIndex = 20,
     this.pinGlobalZIndex = 50,
     this.userLocationGlobalZIndex = 60,
     this.maxRenderedCellOutlines = 250,
@@ -40,8 +45,12 @@ final class FogRenderConfig {
   final Color regionalFogBaseColor;
   final double mainFogOpacity;
   final double passedFogOpacity;
+
+  /// 안개를 겹쳐 그릴 때 겹마다 경계를 열린 쪽으로 옮기는 정도. 칸 한 변에 대한 비율이다.
+  ///
+  /// 0을 중심으로 대칭이어야 농도가 다른 칸이 맞닿은 곳에 밝은 틈이 생기지 않는다.
+  final List<double> fogEdgeInsets;
   final Color passedOutlineColor;
-  final double passedOutlineWidth;
   final Color pendingFillColor;
   final Color pendingOutlineColor;
   final double pendingOutlineWidth;
@@ -54,6 +63,7 @@ final class FogRenderConfig {
   final int fogGlobalZIndex;
   final int cellOutlineGlobalZIndex;
   final int pendingGlobalZIndex;
+  final int routeGlobalZIndex;
   final int pinGlobalZIndex;
   final int userLocationGlobalZIndex;
   final int maxRenderedCellOutlines;
@@ -66,8 +76,12 @@ final class FogRenderConfig {
   final int cameraIdleDebounceMs;
   final int unlockBatchDebounceMs;
 
-  Color get mainFogColor => fogBaseColor.withValues(alpha: mainFogOpacity);
-  Color get passedFogColor => fogBaseColor.withValues(alpha: passedFogOpacity);
+  /// 겹쳐 그리는 한 겹의 색. 모두 겹치면 [mainFogOpacity]가 된다.
+  Color get mainFogColor => layerColor(mainFogOpacity);
+
+  Color layerColor(double opacity) => fogBaseColor.withValues(
+    alpha: 1 - math.pow(1 - opacity, 1 / fogEdgeInsets.length).toDouble(),
+  );
 
   /// 설계 5-5의 7단계 불투명도(0.93 -> 0.15)를 광역 단계별 목표 가독성 범위로 매핑한다.
   double effectiveRegionalOpacity(double specOpacity, RegionLevel level) {

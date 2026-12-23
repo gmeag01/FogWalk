@@ -287,6 +287,34 @@ class ConquestAssetDb {
     return WkbCodec.decode(blob);
   }
 
+  /// 행정동 경계. 지역 정복률 화면의 동네 그림에 쓴다.
+  WkbBoundary? getDongBoundary(String dongCode) {
+    final sqlite.ResultSet rows = _db.select(
+      'SELECT boundary FROM dong WHERE dong_code = ? LIMIT 1',
+      <Object?>[dongCode],
+    );
+    return rows.isEmpty
+        ? null
+        : _resolveDongBoundary(dongCode, rows.first['boundary'] as Uint8List?);
+  }
+
+  /// 동 이름 옆에 쓰는 시·군·구 이름. 구 이름은 여러 시에 있어 "서울 종로구"처럼 시를 붙인다.
+  String regionLabel({required String sigunguCode, required String sidoCode}) {
+    String name(String code) {
+      final sqlite.ResultSet rows = _db.select(
+        'SELECT name FROM region WHERE code = ? LIMIT 1',
+        <Object?>[code],
+      );
+      return rows.isEmpty ? '' : rows.first['name'] as String;
+    }
+
+    final String sigungu = name(sigunguCode);
+    final String sido = name(sidoCode);
+    if (!sido.endsWith('시')) return sigungu;
+    final String city = sido.replaceFirst(RegExp(r'(통합특별|특별자치|특별|광역)시$'), '');
+    return sigungu.startsWith(city) ? sigungu : '$city $sigungu';
+  }
+
   WkbBoundary? _resolveDongBoundary(String dongCode, Uint8List? rawBlob) {
     final WkbBoundary? cached = _dongBoundaryCache[dongCode];
     if (cached != null) {

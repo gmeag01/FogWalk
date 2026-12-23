@@ -19,11 +19,16 @@ final class FogMapController {
   FogOverlayController? _overlayController;
 
   final ValueNotifier<double> zoomNotifier = ValueNotifier<double>(15.2);
+
+  /// 지도를 돌린 각도(도). 0이면 북쪽이 위다.
+  final ValueNotifier<double> bearingNotifier = ValueNotifier<double>(0);
   final ValueNotifier<FogRenderStats> statsNotifier =
       ValueNotifier<FogRenderStats>(FogRenderStats.initial);
   final ValueNotifier<FogDevPreviewMode> previewModeNotifier =
       ValueNotifier<FogDevPreviewMode>(FogDevPreviewMode.live);
-  final ValueNotifier<bool> showCellBordersNotifier = ValueNotifier<bool>(true);
+  final ValueNotifier<bool> showCellBordersNotifier = ValueNotifier<bool>(
+    false,
+  );
 
   ValueListenable<double> get zoomListenable => zoomNotifier;
   ValueListenable<FogRenderStats> get statsListenable => statsNotifier;
@@ -42,8 +47,18 @@ final class FogMapController {
     }
   }
 
-  Future<void> moveToLocation(double lat, double lng, {double? zoom}) async {
-    await _overlayController?.moveToLocation(lat, lng, zoom: zoom);
+  Future<void> moveToLocation(
+    double lat,
+    double lng, {
+    double? zoom,
+    double? bearing,
+  }) async {
+    await _overlayController?.moveToLocation(
+      lat,
+      lng,
+      zoom: zoom,
+      bearing: bearing,
+    );
   }
 
   Future<void> resetNorth() async {
@@ -93,6 +108,7 @@ final class FogMapController {
 
   void dispose() {
     zoomNotifier.dispose();
+    bearingNotifier.dispose();
     statsNotifier.dispose();
     previewModeNotifier.dispose();
     showCellBordersNotifier.dispose();
@@ -108,6 +124,7 @@ class FogMapView extends StatefulWidget {
     required this.currentLat,
     required this.currentLng,
     this.pendingPoints = const <({double lat, double lng})>{},
+    this.route = const <({double lat, double lng})>[],
     this.controller,
     this.geometry,
     this.config = const FogRenderConfig(),
@@ -121,6 +138,9 @@ class FogMapView extends StatefulWidget {
   final double currentLat;
   final double currentLng;
   final Set<({double lat, double lng})> pendingPoints;
+
+  /// 이번 탐험에서 걸은 경로.
+  final List<({double lat, double lng})> route;
   final FogMapController? controller;
   final FogCellGeometry? geometry;
   final FogRenderConfig config;
@@ -158,6 +178,7 @@ class _FogMapViewState extends State<FogMapView> {
       geometry: _resolveGeometry(),
       config: widget.config,
       zoomNotifier: widget.controller?.zoomNotifier,
+      bearingNotifier: widget.controller?.bearingNotifier,
       statsNotifier: widget.controller?.statsNotifier,
       previewModeNotifier: widget.controller?.previewModeNotifier,
       showCellBordersNotifier: widget.controller?.showCellBordersNotifier,
@@ -178,6 +199,7 @@ class _FogMapViewState extends State<FogMapView> {
       currentLat: widget.currentLat,
       currentLng: widget.currentLng,
       pendingPoints: widget.pendingPoints,
+      route: widget.route,
     );
   }
 
@@ -197,10 +219,7 @@ class _FogMapViewState extends State<FogMapView> {
             ? null
             : () =>
                   widget.onMapLongTapped!(widget.currentLat, widget.currentLng),
-        child: const ColoredBox(
-          color: AppColors.fogDark,
-          child: SizedBox.expand(),
-        ),
+        child: const ColoredBox(color: AppColors.fog, child: SizedBox.expand()),
       );
     }
 
@@ -221,6 +240,10 @@ class _FogMapViewState extends State<FogMapView> {
               compassEnable: false,
               locationButtonEnable: false,
               scaleBarEnable: false,
+              // 하단 시트가 네이버 로고와 내 위치를 가리지 않게 한다
+              contentPadding: EdgeInsets.only(
+                bottom: MediaQuery.paddingOf(context).bottom,
+              ),
             ),
             onMapReady: (NaverMapController controller) {
               _overlayController.attach(controller);

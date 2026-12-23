@@ -61,17 +61,17 @@ final class PermissionStepSpec {
       AppPermissionKind.preciseLocation => const PermissionStepSpec(
         kind: AppPermissionKind.preciseLocation,
         title: '정밀 위치',
-        triggerContext: '탐험 ON · 내 위치 핀 저장 시',
+        triggerContext: '탐험 시작 · 내 위치 핀 저장 시',
         rationale:
             '걸어간 골목의 H3 칸(약 150m)을 정확히 해금하기 위해 정밀 위치 권한이 필요합니다. '
-            '항상 허용(백그라운드) 권한은 요청하지 않으며, 탐험 ON 상태에서만 측정합니다.',
+            '항상 허용(백그라운드) 권한은 요청하지 않으며, 탐험 중에만 측정합니다.',
         requiredForFeature: true,
         deniedImpact: '정밀 위치가 없으면 탐험 기록과 안개 해금을 시작할 수 없습니다.',
       ),
       AppPermissionKind.activityRecognition => const PermissionStepSpec(
         kind: AppPermissionKind.activityRecognition,
         title: '신체 활동 (걸음 감지)',
-        triggerContext: '탐험 ON 시 (정밀 위치 다음)',
+        triggerContext: '탐험을 시작할 때 (정밀 위치 다음)',
         rationale:
             '실제 도보 이동만 안개를 걷어내고 차량·지하철 이동은 지나친 칸으로 구분하기 위해 '
             '걸음 수와 활동 인식 신호를 사용합니다.',
@@ -81,7 +81,7 @@ final class PermissionStepSpec {
       AppPermissionKind.notifications => const PermissionStepSpec(
         kind: AppPermissionKind.notifications,
         title: '알림',
-        triggerContext: '탐험 ON 시 (신체 활동 다음)',
+        triggerContext: '탐험을 시작할 때 (신체 활동 다음)',
         rationale:
             '화면을 끄고 걸을 때도 포그라운드 위치 측정이 안정적으로 유지되도록 '
             '상단 상태바에 탐험 진행 알림을 표시합니다.',

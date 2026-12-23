@@ -1,169 +1,120 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../theme/app_icons.dart';
 import '../../theme/app_tokens.dart';
 import '../conquest_models.dart';
 
-/// 설계 5-6 & 5-10 & `FogWalk.html`(01 지도 상단 카드): 현재 행정동 정복률 배너.
-///
-/// - 현재 행정동 이름(21px Bold), `도보 해금 X / Y칸`, 우측 대형 라임 정복률(27px)
-/// - 6px 라운드 진행바(`#38586A` -> `#C2FF75`) 및 전국 방문 시·군·구 수 요약
+/// 지도 왼쪽 위에 카드 없이 올리는 현재 동 정복률(DESIGN.md 11-1). 누르면 지역 정복률을 연다.
 class CurrentDongConquestBanner extends StatelessWidget {
   const CurrentDongConquestBanner({
     super.key,
     required this.progress,
-    required this.visitedSigunguCount,
+    required this.regionLabel,
     this.isDemoMode = false,
     this.onTap,
   });
 
   final DongConquestProgress? progress;
-  final int visitedSigunguCount;
+
+  /// 동 이름 옆에 쓰는 시·군·구 이름.
+  final String regionLabel;
   final bool isDemoMode;
   final VoidCallback? onTap;
 
+  static const double _barWidth = 150;
+
   @override
   Widget build(BuildContext context) {
-    final DongConquestProgress? current = progress;
-    final double rate = current?.ratePercent ?? 0.0;
-    final String dongTitle = current?.dongName ?? '행정동 확인 중';
-    final String cellRatio = current != null
-        ? '도보 해금 ${current.unlockedReachableCells} / ${current.totalReachableCells}칸'
-        : '보행 가능 칸 기준';
-
-    return Material(
-      color: AppColors.panel,
-      borderRadius: BorderRadius.circular(AppRadius.banner),
+    final double rate = progress?.ratePercent ?? 0;
+    final next = progress?.nextMilestone;
+    return Semantics(
+      button: true,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(AppRadius.banner),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.lg,
-            18,
-            AppSpacing.lg,
-            18,
-          ),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(AppRadius.banner),
-            border: Border.all(
-              color: isDemoMode
-                  ? AppColors.amber.withValues(alpha: 0.85)
-                  : AppColors.edge,
-              width: 1,
-            ),
-          ),
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
               Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                dongTitle,
-                                style: const TextStyle(
-                                  color: AppColors.paper,
-                                  fontSize: 21,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: -0.3,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            if (isDemoMode) ...[
-                              const SizedBox(width: AppSpacing.xs),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: AppColors.amber.withValues(
-                                    alpha: 0.18,
-                                  ),
-                                  borderRadius: BorderRadius.circular(
-                                    AppRadius.pill,
-                                  ),
-                                ),
-                                child: const Text(
-                                  'DEMO',
-                                  style: TextStyle(
-                                    color: AppColors.amber,
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          cellRatio,
-                          style: const TextStyle(
-                            color: AppColors.muted,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w400,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
+                  Flexible(
+                    child: Text(
+                      progress?.dongName ?? '행정동 확인 중',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: AppColors.paper,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Text(
-                    '${rate.toStringAsFixed(1)}%',
-                    style: TextStyle(
-                      color: rate >= 100.0 ? AppColors.amber : AppColors.lime,
-                      fontSize: 27,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.5,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.md),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(AppRadius.pill),
-                child: LinearProgressIndicator(
-                  value: (rate / 100.0).clamp(0.0, 1.0),
-                  minHeight: 6,
-                  backgroundColor: AppColors.edge,
-                  valueColor: AlwaysStoppedAnimation<Color>(
-                    rate >= 100.0 ? AppColors.amber : AppColors.lime,
-                  ),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              Row(
-                children: [
-                  ConquestBadgeChip(ratePercent: rate, compact: true),
-                  const Spacer(),
-                  const Icon(
-                    AppIcons.conquest,
-                    size: 14,
-                    color: AppColors.amber,
                   ),
                   const SizedBox(width: 4),
                   Text(
-                    '시·군·구 $visitedSigunguCount곳',
+                    regionLabel,
                     style: const TextStyle(
-                      color: AppColors.muted,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
+                      color: AppColors.paper,
+                      fontSize: 14,
                     ),
                   ),
+                  if (isDemoMode) ...[
+                    const SizedBox(width: 6),
+                    const Text(
+                      'DEMO',
+                      style: TextStyle(
+                        color: AppColors.amber,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
                 ],
+              ),
+              const SizedBox(height: 4),
+              Text.rich(
+                TextSpan(
+                  text: rate.toStringAsFixed(1),
+                  children: [TextSpan(text: '%', style: numberStyle(26))],
+                ),
+                style: numberStyle(60),
+              ),
+              const SizedBox(height: 6),
+              SizedBox(
+                width: _barWidth,
+                height: 10,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  alignment: Alignment.centerLeft,
+                  children: [
+                    ProgressTrack(value: rate / 100, height: 4),
+                    if (next != null)
+                      Positioned(
+                        left: _barWidth * next.percent / 100 - 1,
+                        width: 2,
+                        height: 10,
+                        child: ColoredBox(
+                          color: AppColors.paper.withValues(alpha: 0.55),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text.rich(
+                next == null
+                    ? TextSpan(text: rate >= 100 ? '모든 칸을 열었어요' : '')
+                    : TextSpan(
+                        text: '${next.percent}%까지 ',
+                        children: [
+                          TextSpan(
+                            text: '${next.remainingCells}칸',
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ],
+                      ),
+                style: const TextStyle(color: AppColors.paper, fontSize: 12),
               ),
             ],
           ),
@@ -171,4 +122,50 @@ class CurrentDongConquestBanner extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 정복률 막대. 빈 트랙은 `edge`, 채운 만큼 강조색이다. [from]까지는 옅게 칠한다.
+class ProgressTrack extends StatelessWidget {
+  const ProgressTrack({
+    super.key,
+    required this.value,
+    required this.height,
+    this.from = 0,
+  });
+
+  /// 0~1.
+  final double value;
+
+  /// 이번에 늘어난 구간의 시작(0~1).
+  final double from;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(height / 2),
+    child: SizedBox(
+      height: height,
+      width: double.infinity,
+      child: ColoredBox(
+        color: AppColors.edge,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            FractionallySizedBox(
+              alignment: Alignment.centerLeft,
+              widthFactor: value.clamp(0, 1),
+              child: const ColoredBox(color: AppColors.lime),
+            ),
+            if (from > 0)
+              FractionallySizedBox(
+                alignment: Alignment.centerLeft,
+                widthFactor: from.clamp(0, 1),
+                // 뒤의 강조색이 40%만 보이게 덮는다
+                child: ColoredBox(color: AppColors.edge.withValues(alpha: 0.6)),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
 }

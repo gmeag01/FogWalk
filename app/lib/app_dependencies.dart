@@ -12,6 +12,7 @@ import 'data/repositories/pin_repository.dart';
 import 'data/repositories/session_repository.dart';
 import 'data/repositories/settings_repository.dart';
 import 'data/repositories/track_point_repository.dart';
+import 'fog/fog_cell_geometry.dart';
 import 'location/fog_location_channel.dart';
 import 'onboarding/onboarding_service.dart';
 import 'onboarding/permission_channel.dart';
@@ -88,7 +89,9 @@ final class AppDependencies {
   static Future<AppDependencies> initializeLocal() async {
     CellHierarchyResolver resolver;
     try {
-      resolver = await H3CellIndex.create();
+      final H3CellIndex h3 = await H3CellIndex.create();
+      appCellGeometry = H3FogCellGeometry(h3.h3);
+      resolver = h3;
     } catch (_) {
       resolver = const GridCellHierarchyResolver();
     }

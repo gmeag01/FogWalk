@@ -41,6 +41,10 @@ class SessionRecorder {
 
   bool get isRecording => _id != null;
 
+  /// 지금 탐험의 도보 누적값과 경로. 지도 화면이 그대로 보여 준다.
+  WalkProgress? get progress => _progress;
+  List<LatLng> get route => List<LatLng>.unmodifiable(_route);
+
   /// 탐험 ON. [startedAtMs]는 벽시계 epoch 밀리초다.
   void start({required DataSourceMode source, required int startedAtMs}) {
     _id = const Uuid().v4();

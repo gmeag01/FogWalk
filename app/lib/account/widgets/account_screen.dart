@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../data/models/data_source_mode.dart';
 import '../../data/repositories/backup_data_repository.dart';
 import '../../theme/app_tokens.dart';
-import '../../theme/fogwalk_mascot.dart';
+import '../../theme/fold_constrained_layout.dart';
 import '../api_client.dart';
 import '../backup_service.dart';
 import 'auth_screen.dart';
@@ -215,19 +215,21 @@ class _AccountScreenState extends State<AccountScreen> {
     return Scaffold(
       backgroundColor: AppColors.ink,
       appBar: AppBar(title: const Text('계정과 백업'), centerTitle: true),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.page,
-            0,
-            AppSpacing.page,
-            AppSpacing.md,
+      body: FoldConstrainedLayout.overlay(
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.page,
+              0,
+              AppSpacing.page,
+              AppSpacing.md,
+            ),
+            child: session != null
+                ? _buildBackups(session)
+                : _loading
+                ? const Center(child: CircularProgressIndicator())
+                : _buildLoggedOut(),
           ),
-          child: session != null
-              ? _buildBackups(session)
-              : _loading
-              ? const Center(child: CircularProgressIndicator())
-              : _buildLoggedOut(),
         ),
       ),
     );
@@ -242,8 +244,6 @@ class _AccountScreenState extends State<AccountScreen> {
             child: SingleChildScrollView(
               child: Column(
                 children: [
-                  const FogWalkHeroMascot(size: 180),
-                  const SizedBox(height: AppSpacing.lg),
                   Text(
                     '기록을 다른 기기에서도',
                     style: Theme.of(context).textTheme.headlineMedium,

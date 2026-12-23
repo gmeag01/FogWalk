@@ -47,6 +47,11 @@ abstract interface class FogCellGeometry {
   int expectedChildrenPerCell(int resolution);
 }
 
+/// 요약 그림과 동네 그림이 쓰는 칸 모양. 지도 안개와 같은 H3 칸을 써야 연 칸의 자리가 맞는다.
+///
+/// 앱을 시작할 때 H3로 바꾼다. 네이티브 라이브러리가 없는 테스트에서는 육각 격자가 남는다.
+FogCellGeometry appCellGeometry = const HexFogCellGeometry();
+
 /// 한반도·주변 바다·북한까지 덮어 네이버 타일 경계와 간척지 이음새를 가리는 외곽 사각형 (CW, 닫힌 고리).
 const List<FogGeoPoint> _koreaOuterRectCw = <FogGeoPoint>[
   FogGeoPoint(28.0, 118.0),
