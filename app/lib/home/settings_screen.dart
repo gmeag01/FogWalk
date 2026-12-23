@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../account/backup_service.dart';
+import '../account/widgets/account_screen.dart';
+import '../data/models/data_source_mode.dart';
 import '../onboarding/onboarding_service.dart';
 import '../onboarding/widgets/permission_onboarding_hub.dart';
 import '../theme/app_tokens.dart';
@@ -8,30 +11,32 @@ import 'settings_row.dart';
 
 /// 설정 목록. 항목을 누르면 그 항목의 화면으로 들어간다.
 class SettingsScreen extends StatelessWidget {
-  const SettingsScreen({super.key, required this.onboardingService});
+  const SettingsScreen({
+    super.key,
+    required this.onboardingService,
+    required this.backupService,
+    required this.source,
+  });
 
   final OnboardingService onboardingService;
+  final BackupService backupService;
+  final DataSourceMode source;
 
   @override
   Widget build(BuildContext context) => _SettingsPage(
     title: '설정',
     child: ListView(
       children: [
-        SettingsRow(
-          icon: Icons.person_outline_rounded,
-          title: '사용자 정보',
-          subtitle: '내 정보 확인과 수정',
-          onTap: () => _open(
-            context,
-            // shortcut: 수정 기능이 정해지기 전의 빈 화면. 구현할 때 이 자리를 바꾼다
-            const _SettingsPage(
-              title: '사용자 정보',
-              child: Center(
-                child: Text(
-                  '아직 준비 중이에요.',
-                  style: TextStyle(color: AppColors.muted, fontSize: 15),
-                ),
-              ),
+        ValueListenableBuilder<bool>(
+          valueListenable: backupService.needsBackup,
+          builder: (_, needsBackup, _) => SettingsRow(
+            icon: Icons.person_outline_rounded,
+            title: '계정과 백업',
+            subtitle: '로그인, 자동 백업, 복원',
+            status: needsBackup ? '백업 필요' : null,
+            onTap: () => _open(
+              context,
+              AccountScreen(backupService: backupService, source: source),
             ),
           ),
         ),

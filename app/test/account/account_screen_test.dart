@@ -232,6 +232,14 @@ void main() {
       isTrue,
     );
 
+    // 표시를 따라 설정에서 백업 설정까지 들어간다
+    await tester.tap(find.text('설정'));
+    await tester.pumpAndSettle();
+    expect(find.text('백업 필요'), findsOneWidget);
+    await tester.tap(find.text('계정과 백업'));
+    await tester.pumpAndSettle();
+    expect(find.text('자동 백업'), findsOneWidget);
+
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);
   });
