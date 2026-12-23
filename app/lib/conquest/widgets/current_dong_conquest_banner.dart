@@ -11,6 +11,8 @@ class CurrentDongConquestBanner extends StatelessWidget {
     required this.regionLabel,
     this.isDemoMode = false,
     this.onTap,
+    this.animateFromRate,
+    this.animationToken = 0,
   });
 
   final DongConquestProgress? progress;
@@ -19,6 +21,13 @@ class CurrentDongConquestBanner extends StatelessWidget {
   final String regionLabel;
   final bool isDemoMode;
   final VoidCallback? onTap;
+
+  /// 단계 돌파(`#23`) 시 600ms 동안 수치와 막대를 올릴 시작 정복률(%).
+  /// `null`이면 애니메이션 없이 즉시 [progress] 값을 표시한다.
+  final double? animateFromRate;
+
+  /// 같은 배너에서 새 단계 돌파가 연속 발생했을 때 애니메이션을 다시 시작하는 토큰.
+  final int animationToken;
 
   static const double _barWidth = 150;
 
@@ -73,34 +82,17 @@ class CurrentDongConquestBanner extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 4),
-              Text.rich(
-                TextSpan(
-                  text: rate.toStringAsFixed(1),
-                  children: [TextSpan(text: '%', style: numberStyle(26))],
+              if (animateFromRate == null)
+                _buildRateAndBar(rate, next)
+              else
+                TweenAnimationBuilder<double>(
+                  key: ValueKey<int>(animationToken),
+                  tween: Tween<double>(begin: animateFromRate, end: rate),
+                  duration: const Duration(milliseconds: 600),
+                  curve: Curves.easeOutCubic,
+                  builder: (_, double animatedRate, _) =>
+                      _buildRateAndBar(animatedRate, next),
                 ),
-                style: numberStyle(60),
-              ),
-              const SizedBox(height: 6),
-              SizedBox(
-                width: _barWidth,
-                height: 10,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  alignment: Alignment.centerLeft,
-                  children: [
-                    ProgressTrack(value: rate / 100, height: 4),
-                    if (next != null)
-                      Positioned(
-                        left: _barWidth * next.percent / 100 - 1,
-                        width: 2,
-                        height: 10,
-                        child: ColoredBox(
-                          color: AppColors.paper.withValues(alpha: 0.55),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
               const SizedBox(height: 4),
               Text.rich(
                 next == null
@@ -120,6 +112,46 @@ class CurrentDongConquestBanner extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildRateAndBar(
+    double displayedRate,
+    ({int percent, int remainingCells})? next,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text.rich(
+          TextSpan(
+            text: displayedRate.toStringAsFixed(1),
+            children: [TextSpan(text: '%', style: numberStyle(26))],
+          ),
+          style: numberStyle(60),
+        ),
+        const SizedBox(height: 6),
+        SizedBox(
+          width: _barWidth,
+          height: 10,
+          child: Stack(
+            clipBehavior: Clip.none,
+            alignment: Alignment.centerLeft,
+            children: [
+              ProgressTrack(value: displayedRate / 100, height: 4),
+              if (next != null)
+                Positioned(
+                  left: _barWidth * next.percent / 100 - 1,
+                  width: 2,
+                  height: 10,
+                  child: ColoredBox(
+                    color: AppColors.paper.withValues(alpha: 0.55),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

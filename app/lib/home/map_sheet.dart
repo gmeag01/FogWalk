@@ -189,6 +189,8 @@ class ExploringPanel extends StatelessWidget {
     required this.onMyLocation,
     this.onResume,
     this.playbackBar,
+    this.activityPermissionDenied = false,
+    this.onOpenPermissionSettings,
   });
 
   final MotionMode? mode;
@@ -210,6 +212,12 @@ class ExploringPanel extends StatelessWidget {
 
   /// 데모 재생 막대.
   final Widget? playbackBar;
+
+  /// `EXP-6`: 걸음(신체 활동) 권한만 거부된 경우 true.
+  final bool activityPermissionDenied;
+
+  /// 걸음 권한 안내의 `[설정 열기]` 콜백.
+  final VoidCallback? onOpenPermissionSettings;
 
   @override
   Widget build(BuildContext context) {
@@ -276,6 +284,59 @@ class ExploringPanel extends StatelessWidget {
               ),
             ],
           ),
+          if (activityPermissionDenied) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+              decoration: BoxDecoration(
+                color: AppColors.amber.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(AppRadius.sm),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 20,
+                    height: 20,
+                    decoration: const BoxDecoration(
+                      color: AppColors.amber,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.priority_high_rounded,
+                      size: 13,
+                      color: AppColors.onAccent,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      '걸음 권한이 꺼져 있어 칸이 열리지 않아요.',
+                      style: TextStyle(
+                        color: AppColors.paper,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  if (onOpenPermissionSettings != null)
+                    TextButton(
+                      onPressed: onOpenPermissionSettings,
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppColors.amber,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        minimumSize: const Size(0, 32),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        textStyle: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      child: const Text('설정 열기'),
+                    ),
+                ],
+              ),
+            ),
+          ],
           if (playbackBar != null) ...[
             const SizedBox(height: 10),
             playbackBar!,
