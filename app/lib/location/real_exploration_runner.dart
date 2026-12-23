@@ -42,6 +42,7 @@ final class RealExplorationRunner {
   Future<void> _writeQueue = Future<void>.value();
   int _pendingWriteCount = 0;
   bool _running = false;
+  bool _paused = false;
   bool _finishing = false;
   bool _disposed = false;
 
@@ -54,9 +55,18 @@ final class RealExplorationRunner {
   double _walkMeters = 0.0;
   int _walkSteps = 0;
   int _walkDurationMs = 0;
+
+  /// 마지막으로 멈추기 전까지의 도보 누적값. 다시 시작하면 엔진이 0부터 센다.
+  ({double meters, int durationMs, int steps}) _walkBase = _noWalk;
+  static const ({double meters, int durationMs, int steps}) _noWalk = (
+    meters: 0,
+    durationMs: 0,
+    steps: 0,
+  );
   int _lastTraceMs = 0;
 
   bool get isRunning => _running;
+  bool get isPaused => _running && _paused;
   MotionMode get motionMode => _motionMode;
   LocationSample? get latestLocation => _latestLocation;
   ({double lat, double lng})? get currentLocation {
@@ -85,6 +95,7 @@ final class RealExplorationRunner {
   Future<void> start() async {
     if (_disposed || _running) return;
     _running = true;
+    _paused = false;
     _finishing = false;
     _motionMode = MotionMode.unknown;
     _latestLocation = null;
@@ -94,6 +105,7 @@ final class RealExplorationRunner {
     _walkMeters = 0.0;
     _walkSteps = 0;
     _walkDurationMs = 0;
+    _walkBase = _noWalk;
     _lastTraceMs = 0;
 
     final int nowMs = _clock().millisecondsSinceEpoch;
@@ -108,19 +120,9 @@ final class RealExplorationRunner {
       // 오래된 원시 위치 정리 실패가 탐험 시작을 막지 않도록 방어한다.
     }
 
-    final Set<int> alreadyUnlocked = await dependencies.cellRepository
-        .getAllUnlockedCellIds(DataSourceMode.real);
-    final List<PassedCell> existingPassed = await dependencies.cellRepository
-        .getAllPassedCells(DataSourceMode.real);
-    final Set<int> alreadyPassed = existingPassed.map((p) => p.cellId).toSet();
-
+    final UnlockEngine engine = await _createEngine();
     if (_disposed || !_running) return;
-
-    _engine = UnlockEngine(
-      cells: _cellIndex,
-      alreadyUnlocked: alreadyUnlocked,
-      alreadyPassed: alreadyPassed,
-    );
+    _engine = engine;
 
     final LocationSource source =
         locationSourceOverride ??
@@ -159,6 +161,47 @@ final class RealExplorationRunner {
       return;
     }
 
+    onStateChanged?.call();
+  }
+
+  Future<UnlockEngine> _createEngine() async {
+    final Set<int> alreadyUnlocked = await dependencies.cellRepository
+        .getAllUnlockedCellIds(DataSourceMode.real);
+    final List<PassedCell> existingPassed = await dependencies.cellRepository
+        .getAllPassedCells(DataSourceMode.real);
+    return UnlockEngine(
+      cells: _cellIndex,
+      alreadyUnlocked: alreadyUnlocked,
+      alreadyPassed: existingPassed.map((p) => p.cellId).toSet(),
+    );
+  }
+
+  /// 기록을 잠시 멈춘다. 여기까지 걸은 칸은 탐험을 끝낼 때처럼 확정한다.
+  void pause() {
+    final UnlockEngine? engine = _engine;
+    if (!_running || _paused || engine == null) return;
+    _paused = true;
+    _engine = null;
+    _applyUnlockEvents(<UnlockEvent>[
+      ...engine.finish(_lastTraceMs),
+      ModeChanged(MotionMode.unknown, _lastTraceMs),
+    ]);
+    _walkBase = (
+      meters: _walkMeters,
+      durationMs: _walkDurationMs,
+      steps: _walkSteps,
+    );
+    onStateChanged?.call();
+  }
+
+  /// 멈춘 기록을 잇는다. 엔진을 새로 만들어 멈춘 동안의 이동이 도보로 이어지지 않게 한다.
+  Future<void> resume() async {
+    if (!isPaused) return;
+    await _writeQueue;
+    final UnlockEngine engine = await _createEngine();
+    if (_disposed || !isPaused) return;
+    _paused = false;
+    _engine = engine;
     onStateChanged?.call();
   }
 
@@ -205,10 +248,12 @@ final class RealExplorationRunner {
           _motionMode = mode;
           dependencies.sessionRecorder.onUnlockEvent(u);
         case WalkProgress(:final meters, :final durationMs, :final steps):
-          _walkMeters = meters;
-          _walkDurationMs = durationMs;
-          _walkSteps = steps;
-          dependencies.sessionRecorder.onUnlockEvent(u);
+          _walkMeters = _walkBase.meters + meters;
+          _walkDurationMs = _walkBase.durationMs + durationMs;
+          _walkSteps = _walkBase.steps + steps;
+          dependencies.sessionRecorder.onUnlockEvent(
+            WalkProgress(_walkMeters, _walkDurationMs, _walkSteps, u.tMs),
+          );
         case CellPending(:final cellRes10):
           _pendingByCell[cellRes10] = _cellIndex.center(cellRes10);
         case PendingCleared(:final cellRes10):

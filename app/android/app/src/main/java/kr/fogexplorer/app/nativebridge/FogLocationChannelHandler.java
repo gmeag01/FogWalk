@@ -33,18 +33,23 @@ import io.flutter.plugin.common.MethodChannel;
  * 로드맵 5-3 플랫폼 채널 구현:
  * - EventChannel "fog/trace": JSONL 한 줄씩 송신
  * - MethodChannel "fog/location": startTracking, stopTracking, getCurrentLocation(timeoutMs)
+ *
+ * MethodChannel "fog/notification"은 탐험 중 알림에 쓴다. Flutter가 update, clear를 부르고
+ * 알림 버튼을 누르면 pause, resume, stop을 Flutter로 보낸다.
  */
 public final class FogLocationChannelHandler
         implements MethodChannel.MethodCallHandler, EventChannel.StreamHandler {
 
     public static final String TRACE_EVENT_CHANNEL = "fog/trace";
     public static final String LOCATION_METHOD_CHANNEL = "fog/location";
+    public static final String NOTIFICATION_METHOD_CHANNEL = "fog/notification";
 
     private static final long DEFAULT_CURRENT_LOCATION_TIMEOUT_MS = 15_000L;
 
     private final Context appContext;
     private final MethodChannel methodChannel;
     private final EventChannel eventChannel;
+    private final MethodChannel notificationChannel;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final FusedLocationProviderClient fusedLocationClient;
 
@@ -64,11 +69,19 @@ public final class FogLocationChannelHandler
         this.eventChannel = new EventChannel(messenger, TRACE_EVENT_CHANNEL);
         this.eventChannel.setStreamHandler(this);
 
+        this.notificationChannel = new MethodChannel(messenger, NOTIFICATION_METHOD_CHANNEL);
+        this.notificationChannel.setMethodCallHandler(this::onNotificationMethodCall);
+
         LocationForegroundService.setTraceListener(this::emitTraceLineOnMainThread);
+        LocationForegroundService.setActionListener(
+                action -> notificationChannel.invokeMethod(action, null)
+        );
     }
 
     public void dispose() {
         LocationForegroundService.setTraceListener(null);
+        LocationForegroundService.setActionListener(null);
+        notificationChannel.setMethodCallHandler(null);
         methodChannel.setMethodCallHandler(null);
         eventChannel.setStreamHandler(null);
         eventSink = null;
@@ -114,6 +127,35 @@ public final class FogLocationChannelHandler
                 break;
             case "openBatteryOptimizationSettings":
                 handleOpenBatterySettings(result);
+                break;
+            default:
+                result.notImplemented();
+                break;
+        }
+    }
+
+    private void onNotificationMethodCall(
+            @NonNull MethodCall call,
+            @NonNull MethodChannel.Result result
+    ) {
+        switch (call.method) {
+            case "update":
+                try {
+                    LocationForegroundService.updateNotice(
+                            appContext,
+                            call.argument("title"),
+                            call.argument("text"),
+                            Boolean.TRUE.equals(call.argument("paused")),
+                            Boolean.TRUE.equals(call.argument("demo"))
+                    );
+                    result.success(null);
+                } catch (IllegalStateException e) {
+                    // 앱이 화면에 없을 때는 서비스를 새로 띄울 수 없다(Android 12+)
+                    result.error("SERVICE_START_DENIED", e.getMessage(), null);
+                }
+                break;
+            case "clear":
+                handleStopTracking(result);
                 break;
             default:
                 result.notImplemented();

@@ -159,6 +159,67 @@ void main() {
       },
     );
 
+    test('일시정지하면 그동안의 이동을 빼고, 다시 시작하면 누적값을 이어 간다', () async {
+      final List<TraceEvent> events = decodeTrace(
+        File('assets/demo/seongsu_walk_bus_walk.jsonl').readAsStringSync(),
+      );
+      final AppDependencies deps = AppDependencies.inMemory();
+      addTearDown(deps.dispose);
+      final _FakeLocationSource source = _FakeLocationSource();
+      addTearDown(source.dispose);
+      final RealExplorationRunner runner = RealExplorationRunner(
+        dependencies: deps,
+        locationSourceOverride: source,
+      );
+      addTearDown(runner.dispose);
+
+      Future<void> walk(Iterable<TraceEvent> part) async {
+        part.forEach(source.emit);
+        await Future<void>.delayed(Duration.zero);
+      }
+
+      await runner.start();
+      final int startMs = events.first.tMs;
+      Iterable<TraceEvent> between(int fromS, int toS) => events.where(
+        (TraceEvent e) =>
+            e.tMs >= startMs + fromS * 1000 && e.tMs < startMs + toS * 1000,
+      );
+
+      await walk(between(0, 150));
+      expect(runner.pendingPoints, isNotEmpty);
+      runner.pause();
+      expect(runner.isPaused, isTrue);
+      expect(runner.isRunning, isTrue);
+      expect(runner.motionMode, MotionMode.unknown);
+      // 멈추기 전까지 걸은 칸은 확정한다
+      expect(runner.pendingPoints, isEmpty);
+      expect(runner.sessionUnlockedCount, greaterThan(0));
+      final double metersAtPause = runner.walkMeters;
+      final int unlockedAtPause = runner.sessionUnlockedCount;
+      final int routeAtPause = deps.sessionRecorder.route.length;
+      expect(metersAtPause, greaterThan(50));
+
+      await walk(between(150, 200));
+      expect(runner.walkMeters, metersAtPause);
+      expect(runner.sessionUnlockedCount, unlockedAtPause);
+      expect(deps.sessionRecorder.route, hasLength(routeAtPause));
+
+      await runner.resume();
+      expect(runner.isPaused, isFalse);
+      expect(runner.walkMeters, metersAtPause);
+      await walk(between(200, 300));
+      expect(runner.walkMeters, greaterThan(metersAtPause));
+      expect(deps.sessionRecorder.progress!.meters, runner.walkMeters);
+
+      // 멈춘 채로 끝내도 기록이 남는다
+      runner.pause();
+      final double metersAtEnd = runner.walkMeters;
+      final String? id = await runner.stopAndFinish();
+      final saved = await deps.sessionRepository.getSessionWithRoute(id!);
+      expect(saved!.session.walkDistanceM, metersAtEnd);
+      expect(saved.session.newCells, runner.sessionUnlockedCount);
+    });
+
     test('TraceRecorder가 연결되어 있으면 수신한 TraceEvent를 JSONL 파일로 기록한다', () async {
       final Directory tempDir = await Directory.systemTemp.createTemp(
         'fogwalk_real_runner_test_',
