@@ -57,7 +57,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('권한'));
     await tester.pumpAndSettle();
-    expect(find.text('권한별 현재 상태'), findsOneWidget);
+    expect(find.text('정밀 위치'), findsOneWidget);
 
     // 위젯 트리 언마운트 후 Drift 스트림 타이머와 DB를 정리한다.
     await tester.pumpWidget(const SizedBox.shrink());

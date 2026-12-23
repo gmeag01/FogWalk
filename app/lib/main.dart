@@ -88,10 +88,6 @@ class _FogExplorerAppState extends State<FogExplorerApp> {
     setState(() => _onboardingCompleted = true);
   }
 
-  void _replayOnboarding() {
-    setState(() => _onboardingCompleted = false);
-  }
-
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -108,7 +104,6 @@ class _FogExplorerAppState extends State<FogExplorerApp> {
       home: _onboardingCompleted
           ? FogExplorerHomeShell(
               dependencies: widget.dependencies,
-              onReplayOnboarding: _replayOnboarding,
               realLocationSourceFactory: widget.realLocationSourceFactory,
             )
           : OnboardingIntroScreen(onCompleted: _completeOnboarding),
@@ -121,12 +116,10 @@ class FogExplorerHomeShell extends StatefulWidget {
   const FogExplorerHomeShell({
     super.key,
     required this.dependencies,
-    this.onReplayOnboarding,
     this.realLocationSourceFactory,
   });
 
   final AppDependencies dependencies;
-  final VoidCallback? onReplayOnboarding;
   final LocationSource Function()? realLocationSourceFactory;
 
   @override
@@ -749,12 +742,8 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
   Future<void> _openSettings() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (BuildContext routeContext) => SettingsScreen(
+        builder: (_) => SettingsScreen(
           onboardingService: widget.dependencies.onboardingService,
-          onReplayIntro: () {
-            Navigator.of(routeContext).pop();
-            widget.onReplayOnboarding?.call();
-          },
         ),
       ),
     );

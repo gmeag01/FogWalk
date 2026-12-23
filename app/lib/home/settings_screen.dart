@@ -4,24 +4,20 @@ import '../onboarding/onboarding_service.dart';
 import '../onboarding/widgets/permission_onboarding_hub.dart';
 import '../theme/app_tokens.dart';
 import '../theme/fold_constrained_layout.dart';
+import 'settings_row.dart';
 
 /// 설정 목록. 항목을 누르면 그 항목의 화면으로 들어간다.
 class SettingsScreen extends StatelessWidget {
-  const SettingsScreen({
-    super.key,
-    required this.onboardingService,
-    this.onReplayIntro,
-  });
+  const SettingsScreen({super.key, required this.onboardingService});
 
   final OnboardingService onboardingService;
-  final VoidCallback? onReplayIntro;
 
   @override
   Widget build(BuildContext context) => _SettingsPage(
     title: '설정',
     child: ListView(
       children: [
-        _SettingsRow(
+        SettingsRow(
           icon: Icons.person_outline_rounded,
           title: '사용자 정보',
           subtitle: '내 정보 확인과 수정',
@@ -39,7 +35,7 @@ class SettingsScreen extends StatelessWidget {
             ),
           ),
         ),
-        _SettingsRow(
+        SettingsRow(
           icon: Icons.verified_user_outlined,
           title: '권한',
           subtitle: '위치, 신체 활동, 알림, 카메라, 배터리',
@@ -53,12 +49,6 @@ class SettingsScreen extends StatelessWidget {
             ),
           ),
         ),
-        if (onReplayIntro != null)
-          _SettingsRow(
-            icon: Icons.slideshow_rounded,
-            title: '첫 소개 다시 보기',
-            onTap: onReplayIntro!,
-          ),
         const Padding(
           padding: EdgeInsets.all(AppSpacing.page),
           child: Text(
@@ -85,38 +75,5 @@ class _SettingsPage extends StatelessWidget {
     backgroundColor: AppColors.ink,
     appBar: AppBar(title: Text(title), centerTitle: true),
     body: FoldConstrainedLayout.overlay(child: SafeArea(child: child)),
-  );
-}
-
-class _SettingsRow extends StatelessWidget {
-  const _SettingsRow({
-    required this.icon,
-    required this.title,
-    this.subtitle,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String title;
-  final String? subtitle;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => ListTile(
-    onTap: onTap,
-    contentPadding: const EdgeInsets.symmetric(
-      horizontal: AppSpacing.page,
-      vertical: 4,
-    ),
-    shape: const Border(bottom: BorderSide(color: AppColors.edge)),
-    leading: Icon(icon, color: AppColors.paper),
-    title: Text(title),
-    subtitle: subtitle == null
-        ? null
-        : Text(
-            subtitle!,
-            style: const TextStyle(color: AppColors.muted, fontSize: 13),
-          ),
-    trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.muted),
   );
 }
