@@ -256,10 +256,17 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
     if (!mounted) return;
     if (locationDenied != _locationPermissionDenied ||
         activityDenied != _activityPermissionDenied) {
+      final bool locationNewlyGranted =
+          _locationPermissionDenied && !locationDenied;
       setState(() {
         _locationPermissionDenied = locationDenied;
         _activityPermissionDenied = activityDenied;
       });
+      if (locationNewlyGranted &&
+          _sourceMode == DataSourceMode.real &&
+          !_isExploring) {
+        unawaited(_syncInitialRealLocationIfGranted());
+      }
     }
   }
 
@@ -320,6 +327,47 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
       });
     }
     await _refreshConquestHud();
+    if (_sourceMode == DataSourceMode.real) {
+      unawaited(_syncInitialRealLocationIfGranted());
+    }
+  }
+
+  /// ONB-1 준수: 이미 정밀 위치 권한이 허용된 상태에서만 팝업 없이 1회 현위치를 조회해
+  /// 좌표·상단 동 정복률 배너·지도 카메라를 동기화한다.
+  Future<void> _syncInitialRealLocationIfGranted() async {
+    if (!mounted || _sourceMode != DataSourceMode.real || _isExploring) {
+      return;
+    }
+    final PermissionGrantState state = await widget
+        .dependencies
+        .onboardingService
+        .permissionBridge
+        .checkPermission(AppPermissionKind.preciseLocation);
+    if (!state.isGranted ||
+        !mounted ||
+        _sourceMode != DataSourceMode.real ||
+        _isExploring) {
+      return;
+    }
+    try {
+      final CurrentLocationFix? fix = await widget.dependencies.locationChannel
+          .getCurrentLocation(timeoutMs: 5000);
+      if (fix == null ||
+          !mounted ||
+          _sourceMode != DataSourceMode.real ||
+          _isExploring) {
+        return;
+      }
+      setState(() {
+        _currentLat = fix.lat;
+        _currentLng = fix.lng;
+        _lastLiveLocationWallMs = fix.fixedAtMs;
+      });
+      await _refreshConquestHud();
+      await _fogMapController.moveToLocation(fix.lat, fix.lng, zoom: 15.6);
+    } catch (_) {
+      // 초기 1회 조회 실패는 조용히 무시하고 기본 화면을 유지한다.
+    }
   }
 
   Stream<int> _watchNewCellsToday() {
@@ -564,20 +612,50 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
     _followRealCamera = true;
     _followDemoCamera = true;
     if (_sourceMode == DataSourceMode.real && !_isExploring) {
+      final PermissionGrantState permissionState = await widget
+          .dependencies
+          .onboardingService
+          .permissionBridge
+          .checkPermission(AppPermissionKind.preciseLocation);
+      if (!mounted) return;
+      if (!permissionState.isGranted) {
+        setState(() => _locationPermissionDenied = true);
+        if (bearing == null) {
+          _showLocationPermissionRequiredSnackBar(permissionState);
+        }
+        return;
+      }
       try {
         final CurrentLocationFix? fix = await widget
             .dependencies
             .locationChannel
             .getCurrentLocation(timeoutMs: 5000);
-        if (fix != null && mounted) {
-          setState(() {
-            _currentLat = fix.lat;
-            _currentLng = fix.lng;
-          });
-          await _refreshConquestHud();
+        if (!mounted) return;
+        if (fix == null) {
+          _showLocationFetchFailedSnackBar();
+          return;
         }
+        setState(() {
+          _locationPermissionDenied = false;
+          _currentLat = fix.lat;
+          _currentLng = fix.lng;
+          _lastLiveLocationWallMs = fix.fixedAtMs;
+        });
+        await _refreshConquestHud();
+      } on MissingPluginException {
+        // 네이티브 채널이 없는 위젯 테스트 환경에서는 현재 좌표로 이동한다.
+      } on PlatformException {
+        if (!mounted) return;
+        _showLocationFetchFailedSnackBar();
+        return;
+      } on TimeoutException {
+        if (!mounted) return;
+        _showLocationFetchFailedSnackBar();
+        return;
       } catch (_) {
-        // 네이티브 채널 미지원 환경(테스트 등)에서는 현재 좌표로 이동한다.
+        if (!mounted) return;
+        _showLocationFetchFailedSnackBar();
+        return;
       }
     }
     await _fogMapController.moveToLocation(
@@ -585,6 +663,65 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
       _currentLng,
       zoom: 15.6,
       bearing: bearing,
+    );
+  }
+
+  void _showLocationPermissionRequiredSnackBar(
+    PermissionGrantState currentState,
+  ) {
+    final bool permanentlyDenied =
+        currentState == PermissionGrantState.permanentlyDenied;
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: const Text('내 위치를 보려면 정밀 위치 권한이 필요합니다.'),
+        action: SnackBarAction(
+          label: permanentlyDenied ? '설정 열기' : '권한 허용',
+          onPressed: () {
+            unawaited(
+              _requestLocationPermissionForMyLocation(permanentlyDenied),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<void> _requestLocationPermissionForMyLocation(
+    bool permanentlyDenied,
+  ) async {
+    if (permanentlyDenied) {
+      await widget.dependencies.onboardingService.openAppSettings();
+      return;
+    }
+    final PermissionGrantState next = await widget
+        .dependencies
+        .onboardingService
+        .ensurePermission(
+          AppPermissionKind.preciseLocation,
+          onRationale: (spec, currentState) {
+            return showPermissionRationaleSheet(
+              context,
+              spec: spec,
+              currentState: currentState,
+            );
+          },
+        );
+    if (!mounted) return;
+    if (next.isGranted) {
+      setState(() => _locationPermissionDenied = false);
+      await _moveToMyLocation();
+    }
+  }
+
+  void _showLocationFetchFailedSnackBar() {
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text('현재 위치를 가져오지 못했습니다. GPS 상태를 확인한 뒤 다시 시도해 주세요.'),
+      ),
     );
   }
 
