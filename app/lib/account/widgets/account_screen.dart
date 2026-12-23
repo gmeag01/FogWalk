@@ -4,7 +4,6 @@ import '../../data/models/data_source_mode.dart';
 import '../../data/repositories/backup_data_repository.dart';
 import '../../theme/app_tokens.dart';
 import '../../theme/fold_constrained_layout.dart';
-import '../../theme/fogwalk_mascot.dart';
 import '../api_client.dart';
 import '../backup_service.dart';
 import 'auth_screen.dart';
@@ -245,8 +244,6 @@ class _AccountScreenState extends State<AccountScreen> {
             child: SingleChildScrollView(
               child: Column(
                 children: [
-                  const FogWalkHeroMascot(size: 180),
-                  const SizedBox(height: AppSpacing.lg),
                   Text(
                     '기록을 다른 기기에서도',
                     style: Theme.of(context).textTheme.headlineMedium,
