@@ -40,9 +40,14 @@ abstract final class FogSoftEdge {
     ],
   ];
 
-  /// 지나친 칸을 덮는 옅은 안개.
-  static List<FogPolygonSpec> passedFog({
+  /// 구멍 안을 덮는 옅은 안개. 지나친 칸과, 축소했을 때 일부만 열린 큰 칸에 쓴다.
+  ///
+  /// [mainFog]와 같은 폭으로 번져서, 경계에서 한쪽이 옅어지는 만큼 다른 쪽이 짙어진다.
+  static List<FogPolygonSpec> lightFog({
+    required String idPrefix,
     required FogMergeResult merge,
+    required double opacity,
+    required int zIndex,
     required FogRenderConfig config,
   }) => <FogPolygonSpec>[
     for (final (int k, double inset) in config.fogEdgeInsets.indexed)
@@ -67,11 +72,11 @@ abstract final class FogSoftEdge {
         ),
       ).indexed)
         FogPolygonSpec(
-          id: 'fog_passed_${k}_$i',
+          id: '${idPrefix}_${k}_$i',
           coords: p.coordsCw,
           holes: p.holesCcw,
-          color: config.passedFogColor,
-          zIndex: config.fogGlobalZIndex + 1,
+          color: config.layerColor(opacity),
+          zIndex: zIndex,
         ),
   ];
 

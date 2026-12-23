@@ -663,22 +663,15 @@ final class FogOverlayController {
       );
       totalMergeMs += bucketMerge.elapsedMillis;
 
-      final List<FogFilledPolygon> filled = FogMerger.toFilledPolygons(
-        bucketMerge,
+      specs.addAll(
+        FogSoftEdge.lightFog(
+          idPrefix: 'fog_density_b$bucket',
+          merge: bucketMerge,
+          opacity: _config.partialFogOpacityForBucket(bucket),
+          zIndex: _config.fogGlobalZIndex,
+          config: _config,
+        ),
       );
-      final double opacity = _config.partialFogOpacityForBucket(bucket);
-      for (int i = 0; i < filled.length; i++) {
-        specs.add(
-          FogPolygonSpec(
-            id: 'fog_density_b${bucket}_$i',
-            coords: filled[i].coordsCw,
-            holes: filled[i].holesCcw,
-            color: _config.fogBaseColor.withValues(alpha: opacity),
-            outlineWidth: 0,
-            zIndex: _config.fogGlobalZIndex,
-          ),
-        );
-      }
     }
 
     // 5. 지나친 칸은 옅은 안개로 덮는다.
@@ -692,7 +685,15 @@ final class FogOverlayController {
         FogMergeRequest(rings: passedRings, viewportBounds: viewportBounds),
       );
       totalMergeMs += passedMerge.elapsedMillis;
-      specs.addAll(FogSoftEdge.passedFog(merge: passedMerge, config: _config));
+      specs.addAll(
+        FogSoftEdge.lightFog(
+          idPrefix: 'fog_passed',
+          merge: passedMerge,
+          opacity: _config.passedFogOpacity,
+          zIndex: _config.fogGlobalZIndex + 1,
+          config: _config,
+        ),
+      );
     }
 
     // 6. 개발·검증용 개별 육각 칸 경계선 (해금·지나친 칸 각 최대 maxRenderedCellOutlines개)

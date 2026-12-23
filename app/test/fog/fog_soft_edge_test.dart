@@ -55,6 +55,56 @@ void main() {
     expect(holes.last, greaterThan(voids.last));
   });
 
+  test('일부만 열린 칸은 경계에서 닫힌 곳보다 짙어지지 않고 안쪽으로 갈수록 옅어진다', () {
+    const double partial = 0.6;
+    final FogMergeResult cell = FogMerger.mergeCellRings(<List<FogGeoPoint>>[
+      hexCcw(0, 0),
+    ]);
+    final List<FogPolygonSpec> specs = <FogPolygonSpec>[
+      ...FogSoftEdge.mainFog(
+        merge: cell,
+        outerRectCw: const <FogGeoPoint>[
+          FogGeoPoint(-1, -1),
+          FogGeoPoint(1, -1),
+          FogGeoPoint(1, 1),
+          FogGeoPoint(-1, 1),
+          FogGeoPoint(-1, -1),
+        ],
+        config: config,
+      ),
+      ...FogSoftEdge.lightFog(
+        idPrefix: 'fog_density_b0',
+        merge: cell,
+        opacity: partial,
+        zIndex: 5,
+        config: config,
+      ),
+    ];
+    double opacityAt(FogGeoPoint p) {
+      double through = 1;
+      for (final FogPolygonSpec s in specs) {
+        if (FogMerger.pointInRing(p, s.coords) &&
+            !s.holes.any(
+              (List<FogGeoPoint> h) => FogMerger.pointInRing(p, h),
+            )) {
+          through *= 1 - s.color.a;
+        }
+      }
+      return 1 - through;
+    }
+
+    // 닫힌 곳에서 칸 가운데로 변을 가로지른다
+    final List<double> line = <double>[
+      for (double x = 0.0009; x >= 0; x -= 0.000013)
+        opacityAt(FogGeoPoint(0.00001, x)),
+    ];
+    expect(line.first, closeTo(config.mainFogOpacity, 1e-6));
+    expect(line.last, closeTo(partial, 1e-6));
+    for (int i = 1; i < line.length; i++) {
+      expect(line[i], lessThanOrEqualTo(line[i - 1] + 1e-9));
+    }
+  });
+
   test('겹을 모두 합치면 설정한 불투명도가 된다', () {
     double through = 1;
     for (int i = 0; i < config.fogEdgeInsets.length; i++) {
