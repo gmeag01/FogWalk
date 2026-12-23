@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../conquest/conquest_asset_db.dart';
@@ -158,10 +160,9 @@ class _SessionHistoryTabState extends State<_SessionHistoryTab> {
       if (items == null) return const SizedBox.shrink();
       if (items.isEmpty) {
         return _DiaryEmptyState(
-          icon: AppIcons.walk,
           title: '아직 탐험 기록이 없어요.',
           description: '걸으면 여기에 쌓여요.',
-          actionLabel: '탐험하러 가기',
+          actionLabel: '탐험 시작하기',
           onAction: widget.onStartExploring,
         );
       }
@@ -329,14 +330,14 @@ class _PinRow extends StatelessWidget {
 
 class _DiaryEmptyState extends StatelessWidget {
   const _DiaryEmptyState({
-    required this.icon,
+    this.icon,
     required this.title,
     required this.description,
     this.actionLabel,
     this.onAction,
   });
 
-  final IconData icon;
+  final IconData? icon;
   final String title;
   final String description;
   final String? actionLabel;
@@ -350,18 +351,26 @@ class _DiaryEmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              width: 64,
-              height: 64,
-              decoration: BoxDecoration(
-                color: AppColors.panel,
-                borderRadius: BorderRadius.circular(AppRadius.lg),
-                border: Border.all(color: AppColors.edge),
+            SizedBox.square(
+              dimension: 76,
+              child: CustomPaint(
+                painter: const _DashedHexPainter(
+                  strokeColor: AppColors.fieldEdge,
+                  fillColor: AppColors.raised,
+                ),
+                child: icon == null
+                    ? null
+                    : Center(
+                        child: Icon(icon, size: 28, color: AppColors.muted),
+                      ),
               ),
-              child: Icon(icon, size: 30, color: AppColors.muted),
             ),
             const SizedBox(height: AppSpacing.md),
-            Text(title, style: Theme.of(context).textTheme.titleMedium),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
             const SizedBox(height: AppSpacing.xs),
             Text(
               description,
@@ -370,10 +379,15 @@ class _DiaryEmptyState extends StatelessWidget {
             ),
             if (actionLabel != null && onAction != null) ...[
               const SizedBox(height: AppSpacing.lg),
-              OutlinedButton.icon(
+              OutlinedButton(
                 onPressed: onAction,
-                icon: Icon(icon, size: 18),
-                label: Text(actionLabel!),
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: AppColors.raised,
+                  foregroundColor: AppColors.paper,
+                  side: BorderSide.none,
+                  minimumSize: const Size(180, AppLayout.buttonHeight),
+                ),
+                child: Text(actionLabel!),
               ),
             ],
           ],
@@ -381,6 +395,58 @@ class _DiaryEmptyState extends StatelessWidget {
       ),
     );
   }
+}
+
+class _DashedHexPainter extends CustomPainter {
+  const _DashedHexPainter({required this.strokeColor, required this.fillColor});
+
+  final Color strokeColor;
+  final Color fillColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Offset center = size.center(Offset.zero);
+    final double radius = math.min(size.width, size.height) / 2 - 2;
+    final List<Offset> vertices = <Offset>[
+      for (int i = 0; i < 6; i++)
+        Offset(
+          center.dx + radius * math.cos((math.pi / 180) * (60 * i - 90)),
+          center.dy + radius * math.sin((math.pi / 180) * (60 * i - 90)),
+        ),
+    ];
+
+    final Path fillPath = Path()..addPolygon(vertices, true);
+    canvas.drawPath(
+      fillPath,
+      Paint()..color = fillColor.withValues(alpha: 0.45),
+    );
+
+    final Paint strokePaint = Paint()
+      ..color = strokeColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.8
+      ..strokeCap = StrokeCap.round;
+
+    const double dashLength = 6.0;
+    const double gapLength = 5.0;
+    for (int i = 0; i < vertices.length; i++) {
+      final Offset p1 = vertices[i];
+      final Offset p2 = vertices[(i + 1) % vertices.length];
+      final double edgeLength = (p2 - p1).distance;
+      final Offset dir = (p2 - p1) / edgeLength;
+      double dist = 0;
+      while (dist < edgeLength) {
+        final double next = math.min(dist + dashLength, edgeLength);
+        canvas.drawLine(p1 + dir * dist, p1 + dir * next, strokePaint);
+        dist = next + gapLength;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashedHexPainter oldDelegate) =>
+      oldDelegate.strokeColor != strokeColor ||
+      oldDelegate.fillColor != fillColor;
 }
 
 /// 와이어프레임 `10 핀 상세 (#detail)`: 사진, 장소명, 행정동·날짜, 메모, `[다시 가기]`(네이버 지도).

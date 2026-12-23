@@ -26,6 +26,7 @@ import 'onboarding/widgets/onboarding_intro_screen.dart';
 import 'onboarding/widgets/permission_rationale_sheet.dart';
 import 'onboarding/widgets/samsung_battery_guide_sheet.dart';
 import 'pins/widgets/diary_screen.dart';
+import 'pins/widgets/pin_adjust_screen.dart';
 import 'pins/widgets/pin_editor_sheet.dart';
 import 'sessions/session_recorder.dart' show LatLng;
 import 'sessions/widgets/session_summary_screen.dart';
@@ -180,6 +181,10 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
   // 상태·예외 화면 #22(권한 거부)·EXP-6(걸음 권한 거부)
   bool _locationPermissionDenied = false;
   bool _activityPermissionDenied = false;
+
+  // 상태·예외 화면 #24(핀 위치 직접 옮기기, PIN-3)
+  int? _lastLiveLocationWallMs;
+  bool _isResolvingPinLocation = false;
 
   // 상태·예외 화면 #23(정복률 단계 돌파 배너)
   bool _isForeground = true;
@@ -475,6 +480,7 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
         _currentLat = sample.lat;
         _currentLng = sample.lng;
         final DateTime now = DateTime.now();
+        _lastLiveLocationWallMs = now.millisecondsSinceEpoch;
         if (_followRealCamera &&
             (_lastCameraMoveAt == null ||
                 now.difference(_lastCameraMoveAt!).inMilliseconds >= 1000)) {
@@ -844,9 +850,93 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
     double? lng,
     String? initialPlaceName,
   }) async {
-    final double targetLat = lat ?? _currentLat;
-    final double targetLng = lng ?? _currentLng;
+    if (_isResolvingPinLocation) {
+      return;
+    }
+
+    double targetLat = lat ?? _currentLat;
+    double targetLng = lng ?? _currentLng;
     final LocationSample? liveFix = _realRunner?.latestLocation;
+    double? pinAccuracyM = method == PinPickMethod.myLocation
+        ? (liveFix?.accuracyM ?? 8.5)
+        : null;
+    int? pinFixedAtMs = method == PinPickMethod.myLocation
+        ? DateTime.now().millisecondsSinceEpoch
+        : null;
+    bool? pinAdjusted = method == PinPickMethod.myLocation ? false : null;
+
+    // PIN-3 & 상태·예외 화면 #24: REAL 내 위치 핀은 최근 10초·30m 이하 위치 우선,
+    // 없으면 최대 15초 측정 후 실패 시 오차 원(최대 100m) 내 직접 옮기기 화면을 연다.
+    if (method == PinPickMethod.myLocation &&
+        _sourceMode == DataSourceMode.real &&
+        lat == null &&
+        lng == null) {
+      final int nowMs = DateTime.now().millisecondsSinceEpoch;
+      final bool hasFreshLiveFix =
+          liveFix != null &&
+          _lastLiveLocationWallMs != null &&
+          nowMs - _lastLiveLocationWallMs! <= 10000;
+
+      if (hasFreshLiveFix) {
+        if (liveFix.isMock) {
+          _showMockLocationBlockedSnackBar();
+          return;
+        }
+        if (liveFix.accuracyM <= 30.0) {
+          targetLat = liveFix.lat;
+          targetLng = liveFix.lng;
+          pinAccuracyM = liveFix.accuracyM;
+          pinFixedAtMs = _lastLiveLocationWallMs;
+          pinAdjusted = false;
+        } else {
+          final ({
+            double lat,
+            double lng,
+            double? accuracyM,
+            int fixedAtMs,
+            bool adjusted,
+          })?
+          resolved = await _resolvePinLocationViaFixOrAdjust(liveFix);
+          if (resolved == null || !mounted) return;
+          targetLat = resolved.lat;
+          targetLng = resolved.lng;
+          pinAccuracyM = resolved.accuracyM;
+          pinFixedAtMs = resolved.fixedAtMs;
+          pinAdjusted = resolved.adjusted;
+        }
+      } else {
+        final ({
+          double lat,
+          double lng,
+          double? accuracyM,
+          int fixedAtMs,
+          bool adjusted,
+        })?
+        resolved = await _resolvePinLocationViaFixOrAdjust(liveFix);
+        if (resolved == null || !mounted) return;
+        targetLat = resolved.lat;
+        targetLng = resolved.lng;
+        pinAccuracyM = resolved.accuracyM;
+        pinFixedAtMs = resolved.fixedAtMs;
+        pinAdjusted = resolved.adjusted;
+      }
+    }
+
+    final int targetCell10 = widget.dependencies.cellResolver.cellAt(
+      targetLat,
+      targetLng,
+      10,
+    );
+    final String? resolvedDongName =
+        widget.dependencies.conquestAssetDb
+            .findDongForCell(
+              cellRes10: targetCell10,
+              centerLat: targetLat,
+              centerLng: targetLng,
+            )
+            ?.name ??
+        _currentDongProgress?.dongName;
+
     final bool? saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -858,21 +948,85 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
         pickMethod: method,
         lat: targetLat,
         lng: targetLng,
-        dongName: _currentDongProgress?.dongName,
+        dongName: resolvedDongName,
         initialPlaceName: initialPlaceName,
-        accuracyM: method == PinPickMethod.myLocation
-            ? (liveFix?.accuracyM ?? 8.5)
-            : null,
-        fixedAtMs: method == PinPickMethod.myLocation
-            ? DateTime.now().millisecondsSinceEpoch
-            : null,
-        adjusted: method == PinPickMethod.myLocation ? false : null,
+        accuracyM: pinAccuracyM,
+        fixedAtMs: pinFixedAtMs,
+        adjusted: pinAdjusted,
       ),
     );
     if (saved == true && mounted) {
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('보물 핀이 저장되었습니다.')));
     }
+  }
+
+  void _showMockLocationBlockedSnackBar() {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('가짜 위치에서는 핀을 저장할 수 없어요.')));
+  }
+
+  Future<
+    ({double lat, double lng, double? accuracyM, int fixedAtMs, bool adjusted})?
+  >
+  _resolvePinLocationViaFixOrAdjust(LocationSample? liveFix) async {
+    setState(() => _isResolvingPinLocation = true);
+    CurrentLocationFix? fix;
+    try {
+      fix = await widget.dependencies.locationChannel.getCurrentLocation(
+        timeoutMs: 15000,
+      );
+    } catch (_) {
+      fix = null;
+    } finally {
+      if (mounted) {
+        setState(() => _isResolvingPinLocation = false);
+      }
+    }
+    if (!mounted) return null;
+
+    if (fix != null && fix.isMock) {
+      _showMockLocationBlockedSnackBar();
+      return null;
+    }
+    if (fix != null && fix.meetsPinAccuracy) {
+      return (
+        lat: fix.lat,
+        lng: fix.lng,
+        accuracyM: fix.accuracyM,
+        fixedAtMs: fix.fixedAtMs,
+        adjusted: false,
+      );
+    }
+
+    final double anchorLat = fix?.lat ?? liveFix?.lat ?? _currentLat;
+    final double anchorLng = fix?.lng ?? liveFix?.lng ?? _currentLng;
+    final double radiusMeters = (fix?.accuracyM ?? liveFix?.accuracyM ?? 100.0)
+        .clamp(30.0, 100.0)
+        .toDouble();
+
+    final PinAdjustResult? adjusted = await Navigator.of(context)
+        .push<PinAdjustResult>(
+          MaterialPageRoute<PinAdjustResult>(
+            builder: (_) => PinAdjustScreen(
+              anchorLat: anchorLat,
+              anchorLng: anchorLng,
+              radiusMeters: radiusMeters,
+            ),
+          ),
+        );
+    if (adjusted == null || !mounted) {
+      return null;
+    }
+    return (
+      lat: adjusted.lat,
+      lng: adjusted.lng,
+      accuracyM: fix?.accuracyM ?? liveFix?.accuracyM,
+      fixedAtMs: fix?.fixedAtMs ?? DateTime.now().millisecondsSinceEpoch,
+      adjusted: true,
+    );
   }
 
   Future<void> _openRegions() async {
@@ -1306,6 +1460,7 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
                 _sourceMode == DataSourceMode.real && _activityPermissionDenied,
             onOpenPermissionSettings:
                 widget.dependencies.onboardingService.openAppSettings,
+            pinLoading: _isResolvingPinLocation,
             playbackBar: demo == null
                 ? null
                 : _DemoPlaybackBar(
