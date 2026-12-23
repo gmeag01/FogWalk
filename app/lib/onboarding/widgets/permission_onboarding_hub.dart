@@ -9,14 +9,9 @@ import 'samsung_battery_guide_sheet.dart';
 
 /// S10 권한 온보딩(G7) 상태 확인 및 시점별 권한 요청 관리 화면.
 class PermissionOnboardingHub extends StatefulWidget {
-  const PermissionOnboardingHub({
-    super.key,
-    required this.onboardingService,
-    this.onReplayIntroRequested,
-  });
+  const PermissionOnboardingHub({super.key, required this.onboardingService});
 
   final OnboardingService onboardingService;
-  final VoidCallback? onReplayIntroRequested;
 
   @override
   State<PermissionOnboardingHub> createState() =>
@@ -151,28 +146,10 @@ class _PermissionOnboardingHubState extends State<PermissionOnboardingHub> {
                   label: const Text('탐험 시작 권한 순서대로 확인 (위치 → 걸음 → 알림)'),
                 ),
                 const SizedBox(height: AppSpacing.xs),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: _busy ? null : _openSamsungGuide,
-                        icon: const Icon(AppIcons.battery, size: 18),
-                        label: const Text('삼성 절전 안내'),
-                      ),
-                    ),
-                    if (widget.onReplayIntroRequested != null) ...[
-                      const SizedBox(width: AppSpacing.xs),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: _busy
-                              ? null
-                              : widget.onReplayIntroRequested,
-                          icon: const Icon(Icons.slideshow_rounded, size: 18),
-                          label: const Text('첫 소개 다시 보기'),
-                        ),
-                      ),
-                    ],
-                  ],
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _openSamsungGuide,
+                  icon: const Icon(AppIcons.battery, size: 18),
+                  label: const Text('삼성 절전 안내'),
                 ),
                 if (_statusMessage != null) ...[
                   const SizedBox(height: AppSpacing.sm),
@@ -248,15 +225,6 @@ class _PermissionOnboardingHubState extends State<PermissionOnboardingHub> {
                 ),
               ],
             ),
-          ),
-        ),
-        const SizedBox(height: AppSpacing.md),
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: AppSpacing.xs),
-          child: Text(
-            '© OpenStreetMap contributors (ODbL), admdongkor (CC BY 4.0)',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: AppColors.muted, fontSize: 12),
           ),
         ),
       ],

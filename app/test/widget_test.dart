@@ -44,6 +44,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('시·군·구 1곳'), findsOneWidget);
 
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    // 설정 목록에서 사용자 정보와 권한 화면으로 들어간다
+    await tester.tap(find.text('설정'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('사용자 정보'));
+    await tester.pumpAndSettle();
+    expect(find.text('아직 준비 중이에요.'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('권한'));
+    await tester.pumpAndSettle();
+    expect(find.text('권한별 현재 상태'), findsOneWidget);
+
     // 위젯 트리 언마운트 후 Drift 스트림 타이머와 DB를 정리한다.
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);

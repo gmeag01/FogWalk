@@ -14,6 +14,7 @@ import 'data/models/data_source_mode.dart';
 import 'flavor.dart';
 import 'fog/fog.dart';
 import 'home/map_sheet.dart';
+import 'home/settings_screen.dart';
 import 'location/demo_exploration_runner.dart';
 import 'location/fog_location_channel.dart';
 import 'location/location_source.dart';
@@ -21,7 +22,6 @@ import 'location/real_exploration_runner.dart';
 import 'account/widgets/confirm_sheet.dart';
 import 'onboarding/onboarding_models.dart';
 import 'onboarding/widgets/onboarding_intro_screen.dart';
-import 'onboarding/widgets/permission_onboarding_hub.dart';
 import 'onboarding/widgets/permission_rationale_sheet.dart';
 import 'onboarding/widgets/samsung_battery_guide_sheet.dart';
 import 'pins/widgets/diary_screen.dart';
@@ -746,12 +746,12 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
     _fogMapController.refreshFog(immediate: true);
   }
 
-  Future<void> _openPermissionsAndPoc() async {
+  Future<void> _openSettings() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (BuildContext routeContext) => _PermissionsAndPocScreen(
-          dependencies: widget.dependencies,
-          onReplayOnboarding: () {
+        builder: (BuildContext routeContext) => SettingsScreen(
+          onboardingService: widget.dependencies.onboardingService,
+          onReplayIntro: () {
             Navigator.of(routeContext).pop();
             widget.onReplayOnboarding?.call();
           },
@@ -895,8 +895,9 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
                 Column(
                   children: [
                     MapCircleButton(
-                      tooltip: '나침반(북쪽 정렬)',
+                      tooltip: '나침반. 북쪽을 위로 맞추고 내 위치로 이동',
                       onTap: () {
+                        // 위치를 찾는 데 몇 초 걸릴 수 있어 방향부터 맞춘다
                         _fogMapController.resetNorth();
                         _moveToMyLocation(bearing: 0);
                       },
@@ -1020,8 +1021,8 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
             Expanded(
               child: _SheetTab(
                 icon: Icons.settings_outlined,
-                label: '권한·설정',
-                onTap: _openPermissionsAndPoc,
+                label: '설정',
+                onTap: _openSettings,
               ),
             ),
           ],
@@ -1147,30 +1148,6 @@ class _FloatingMiniChip extends StatelessWidget {
 }
 
 /// 권한 온보딩 · 설정 서브 화면.
-class _PermissionsAndPocScreen extends StatelessWidget {
-  const _PermissionsAndPocScreen({
-    required this.dependencies,
-    this.onReplayOnboarding,
-  });
-
-  final AppDependencies dependencies;
-  final VoidCallback? onReplayOnboarding;
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.ink,
-      appBar: AppBar(title: const Text('권한 · 설정'), centerTitle: true),
-      body: FoldConstrainedLayout(
-        child: PermissionOnboardingHub(
-          onboardingService: dependencies.onboardingService,
-          onReplayIntroRequested: onReplayOnboarding,
-        ),
-      ),
-    );
-  }
-}
-
 /// S10 데모 모드 전용 배속 재생 컨트롤 바 (`DEMO` 탐험 중에만 표시).
 class _DemoPlaybackBar extends StatelessWidget {
   const _DemoPlaybackBar({
