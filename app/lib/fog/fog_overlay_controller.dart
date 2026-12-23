@@ -113,7 +113,6 @@ final class FogOverlayController {
   /// 네이버 지도 준비 완료 시 스트림과 초기 오버레이를 연결한다.
   Future<void> attach(NaverMapController controller) async {
     if (_disposed) return;
-    _mapController = controller;
 
     _cameraSub?.cancel();
     _cameraSub = controller.nowCameraPositionStream.listen((event) {
@@ -133,6 +132,8 @@ final class FogOverlayController {
     }
     if (_disposed) return;
 
+    // 그림보다 먼저 넣으면, 탐험 중에 다시 연 지도에서 내 위치 점이 크기 없이 만들어진다
+    _mapController = controller;
     _subscribeDataStreams();
     await _syncUserLocationMarker();
     await _syncRoute();
