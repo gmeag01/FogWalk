@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -67,6 +70,60 @@ class MapCircleButton extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// 나침반 바늘. 지도를 돌리면 빨간 쪽이 계속 북쪽을 가리킨다.
+class CompassNeedle extends StatelessWidget {
+  const CompassNeedle({super.key, required this.bearing});
+
+  /// 지도를 돌린 각도(도).
+  final ValueListenable<double> bearing;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<double>(
+    valueListenable: bearing,
+    builder: (_, double degrees, Widget? needle) =>
+        Transform.rotate(angle: -degrees * math.pi / 180, child: needle),
+    child: const CustomPaint(
+      size: Size.square(36),
+      painter: _CompassNeedlePainter(),
+    ),
+  );
+}
+
+class _CompassNeedlePainter extends CustomPainter {
+  const _CompassNeedlePainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.translate(size.width / 2, size.height / 2);
+    final double r = size.width / 2;
+    final Paint tick = Paint()
+      ..color = AppColors.fieldEdge
+      ..strokeWidth = 1.5
+      ..strokeCap = StrokeCap.round;
+    for (int i = 0; i < 4; i++) {
+      canvas.drawLine(Offset(0, -r), Offset(0, -r + 3), tick);
+      canvas.rotate(math.pi / 2);
+    }
+    for (final (double tip, Color color) in <(double, Color)>[
+      (-12, AppColors.red),
+      (12, AppColors.disabled),
+    ]) {
+      canvas.drawPath(
+        Path()
+          ..moveTo(-5, 0)
+          ..lineTo(0, tip)
+          ..lineTo(5, 0)
+          ..close(),
+        Paint()..color = color,
+      );
+    }
+    canvas.drawCircle(Offset.zero, 1.8, Paint()..color = AppColors.panel);
+  }
+
+  @override
+  bool shouldRepaint(_CompassNeedlePainter oldDelegate) => false;
 }
 
 /// 이동 상태 글자. 차량의 `info`는 흰 바탕에서 작은 글자에 쓰기엔 옅어 점에만 쓴다.

@@ -19,6 +19,9 @@ final class FogMapController {
   FogOverlayController? _overlayController;
 
   final ValueNotifier<double> zoomNotifier = ValueNotifier<double>(15.2);
+
+  /// 지도를 돌린 각도(도). 0이면 북쪽이 위다.
+  final ValueNotifier<double> bearingNotifier = ValueNotifier<double>(0);
   final ValueNotifier<FogRenderStats> statsNotifier =
       ValueNotifier<FogRenderStats>(FogRenderStats.initial);
   final ValueNotifier<FogDevPreviewMode> previewModeNotifier =
@@ -44,8 +47,18 @@ final class FogMapController {
     }
   }
 
-  Future<void> moveToLocation(double lat, double lng, {double? zoom}) async {
-    await _overlayController?.moveToLocation(lat, lng, zoom: zoom);
+  Future<void> moveToLocation(
+    double lat,
+    double lng, {
+    double? zoom,
+    double? bearing,
+  }) async {
+    await _overlayController?.moveToLocation(
+      lat,
+      lng,
+      zoom: zoom,
+      bearing: bearing,
+    );
   }
 
   Future<void> resetNorth() async {
@@ -95,6 +108,7 @@ final class FogMapController {
 
   void dispose() {
     zoomNotifier.dispose();
+    bearingNotifier.dispose();
     statsNotifier.dispose();
     previewModeNotifier.dispose();
     showCellBordersNotifier.dispose();
@@ -164,6 +178,7 @@ class _FogMapViewState extends State<FogMapView> {
       geometry: _resolveGeometry(),
       config: widget.config,
       zoomNotifier: widget.controller?.zoomNotifier,
+      bearingNotifier: widget.controller?.bearingNotifier,
       statsNotifier: widget.controller?.statsNotifier,
       previewModeNotifier: widget.controller?.previewModeNotifier,
       showCellBordersNotifier: widget.controller?.showCellBordersNotifier,

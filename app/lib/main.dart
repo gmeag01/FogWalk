@@ -379,7 +379,8 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
     }
   }
 
-  Future<void> _moveToMyLocation() async {
+  /// [bearing]을 주면 지도 방향도 함께 바꾼다(0이면 북쪽이 위).
+  Future<void> _moveToMyLocation({double? bearing}) async {
     _followRealCamera = true;
     _followDemoCamera = true;
     if (_sourceMode == DataSourceMode.real && !_isExploring) {
@@ -403,6 +404,7 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
       _currentLat,
       _currentLng,
       zoom: 15.6,
+      bearing: bearing,
     );
   }
 
@@ -896,11 +898,10 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
                       tooltip: '나침반(북쪽 정렬)',
                       onTap: () {
                         _fogMapController.resetNorth();
-                        _refreshConquestHud();
+                        _moveToMyLocation(bearing: 0);
                       },
-                      child: Text(
-                        'N',
-                        style: numberStyle(17, color: AppColors.red),
+                      child: CompassNeedle(
+                        bearing: _fogMapController.bearingNotifier,
                       ),
                     ),
                     const SizedBox(height: AppSpacing.xs),

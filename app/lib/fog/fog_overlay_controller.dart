@@ -35,6 +35,7 @@ final class FogOverlayController {
     this._geometry = const HexFogCellGeometry(),
     this._config = const FogRenderConfig(),
     ValueNotifier<double>? zoomNotifier,
+    this.bearingNotifier,
     ValueNotifier<FogRenderStats>? statsNotifier,
     ValueNotifier<FogDevPreviewMode>? previewModeNotifier,
     ValueNotifier<bool>? showCellBordersNotifier,
@@ -59,6 +60,7 @@ final class FogOverlayController {
   final void Function(String pinId)? onPinTapped;
 
   final ValueNotifier<double> zoomNotifier;
+  final ValueNotifier<double>? bearingNotifier;
   final ValueNotifier<FogRenderStats> statsNotifier;
   final ValueNotifier<FogDevPreviewMode> previewModeNotifier;
   final ValueNotifier<bool> showCellBordersNotifier;
@@ -116,6 +118,7 @@ final class FogOverlayController {
     _cameraSub?.cancel();
     _cameraSub = controller.nowCameraPositionStream.listen((event) {
       zoomNotifier.value = event.position.zoom;
+      bearingNotifier?.value = event.position.bearing;
       if (event.isIdle) {
         scheduleFogRefresh(delayMs: _config.cameraIdleDebounceMs);
       }
@@ -218,11 +221,20 @@ final class FogOverlayController {
     return _unlockedHexCache.contains(cellId);
   }
 
-  Future<void> moveToLocation(double lat, double lng, {double? zoom}) async {
+  Future<void> moveToLocation(
+    double lat,
+    double lng, {
+    double? zoom,
+    double? bearing,
+  }) async {
     final NaverMapController? controller = _mapController;
     if (_disposed || controller == null) return;
     await controller.updateCamera(
-      NCameraUpdate.withParams(target: NLatLng(lat, lng), zoom: zoom),
+      NCameraUpdate.withParams(
+        target: NLatLng(lat, lng),
+        zoom: zoom,
+        bearing: bearing,
+      ),
     );
     if (zoom != null) {
       zoomNotifier.value = zoom;
