@@ -26,6 +26,7 @@ import android.util.Log;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
+import androidx.core.app.ServiceCompat;
 import androidx.core.content.ContextCompat;
 
 import com.google.android.gms.location.ActivityRecognition;
@@ -53,6 +54,9 @@ import kr.fogexplorer.app.MainActivity;
  * - PRIORITY_HIGH_ACCURACY, 5초 간격, 최소 2초, 최소 이동 5m
  * - TYPE_STEP_DETECTOR 걸음 이벤트
  * - elapsedRealtimeNanos 기준 밀리초(t)를 JSONL 한 줄로 전달
+ *
+ * 탐험 중 알림에 Flutter가 보낸 요약을 보여 주고, 알림 버튼은 Flutter로 넘긴다.
+ * 데모 탐험은 위치를 쓰지 않으므로 알림만 띄운다.
  */
 public final class LocationForegroundService extends Service implements SensorEventListener {
     private static final String TAG = "FogLocationService";
@@ -70,10 +74,28 @@ public final class LocationForegroundService extends Service implements SensorEv
         void onTraceJsonLine(@NonNull String jsonLine);
     }
 
+    /** 알림 버튼을 눌렀을 때 "pause", "resume", "stop" 중 하나를 받는다. */
+    public interface ActionListener {
+        void onNotificationAction(@NonNull String action);
+    }
+
+    private static final String EXTRA_DEMO = "demo";
+    private static final String DEFAULT_TITLE = "탐험 중";
+
     private static final AtomicBoolean RUNNING = new AtomicBoolean(false);
     @Nullable
     private static volatile TraceListener traceListener;
+    @Nullable
+    private static volatile ActionListener actionListener;
 
+    // 아래 값은 메인 스레드에서만 읽고 쓴다. 서비스가 뜨기 전에 온 요약도 첫 알림에 쓴다.
+    @Nullable
+    private static LocationForegroundService instance;
+    private static String noticeTitle = DEFAULT_TITLE;
+    private static String noticeText = "";
+    private static boolean paused;
+
+    private boolean demo;
     private FusedLocationProviderClient fusedLocationClient;
     private LocationCallback locationCallback;
     private SensorManager sensorManager;
@@ -103,6 +125,46 @@ public final class LocationForegroundService extends Service implements SensorEv
         traceListener = listener;
     }
 
+    public static void setActionListener(@Nullable ActionListener listener) {
+        actionListener = listener;
+    }
+
+    /** 알림 요약을 바꾼다. 데모 탐험이면 서비스가 없을 때 새로 띄운다. */
+    public static void updateNotice(
+            @NonNull Context context,
+            @NonNull String title,
+            @NonNull String text,
+            boolean isPaused,
+            boolean isDemo
+    ) {
+        boolean pausedChanged = paused != isPaused;
+        noticeTitle = title;
+        noticeText = text;
+        paused = isPaused;
+        LocationForegroundService service = instance;
+        if (service == null) {
+            if (isDemo) {
+                ContextCompat.startForegroundService(
+                        context,
+                        new Intent(context, LocationForegroundService.class).putExtra(EXTRA_DEMO, true)
+                );
+            }
+            return;
+        }
+        if (pausedChanged && !service.demo) {
+            // 서비스는 그대로 두고 센서만 끈다. 서비스를 내리면 화면 밖에서 다시 위치를 켤 수 없다
+            if (isPaused) {
+                service.stopSensors();
+            } else {
+                service.startSensors();
+            }
+        }
+        NotificationManager manager = service.getSystemService(NotificationManager.class);
+        if (manager != null) {
+            manager.notify(NOTIFICATION_ID, service.buildNotification());
+        }
+    }
+
     public static boolean isRunning() {
         return RUNNING.get();
     }
@@ -110,6 +172,7 @@ public final class LocationForegroundService extends Service implements SensorEv
     @Override
     public void onCreate() {
         super.onCreate();
+        instance = this;
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this);
         activityRecognitionClient = ActivityRecognition.getClient(this);
         sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
@@ -129,31 +192,54 @@ public final class LocationForegroundService extends Service implements SensorEv
 
     @Override
     public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
-        Notification notification = buildNotification();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                    NOTIFICATION_ID,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-            );
-        } else {
-            startForeground(NOTIFICATION_ID, notification);
+        String action = intent == null ? null : intent.getAction();
+        if (action != null) {
+            ActionListener listener = actionListener;
+            if (RUNNING.get() && listener != null) {
+                listener.onNotificationAction(action);
+            } else {
+                stopSelf();
+            }
+            return START_NOT_STICKY;
         }
 
-        if (RUNNING.compareAndSet(false, true)) {
-            startLocationUpdates();
-            startStepSensor();
-            startActivityRecognition();
+        demo = intent != null && intent.getBooleanExtra(EXTRA_DEMO, false);
+        ServiceCompat.startForeground(
+                this,
+                NOTIFICATION_ID,
+                buildNotification(),
+                demo
+                        ? ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                        : ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        );
+
+        if (RUNNING.compareAndSet(false, true) && !demo) {
+            startSensors();
         }
-        return START_STICKY;
+        // 프로세스가 죽으면 기록할 Flutter 엔진도 없다. 서비스만 되살리지 않는다
+        return START_NOT_STICKY;
+    }
+
+    private void startSensors() {
+        startLocationUpdates();
+        startStepSensor();
+        startActivityRecognition();
+    }
+
+    private void stopSensors() {
+        stopLocationUpdates();
+        stopStepSensor();
+        stopActivityRecognition();
     }
 
     @Override
     public void onDestroy() {
         RUNNING.set(false);
-        stopLocationUpdates();
-        stopStepSensor();
-        stopActivityRecognition();
+        instance = null;
+        noticeTitle = DEFAULT_TITLE;
+        noticeText = "";
+        paused = false;
+        stopSensors();
         super.onDestroy();
     }
 
@@ -393,7 +479,11 @@ public final class LocationForegroundService extends Service implements SensorEv
 
     @NonNull
     private Notification buildNotification() {
-        Intent launchIntent = new Intent(this, MainActivity.class);
+        // 런처와 같은 인텐트여야 떠 있는 화면을 새로 만들지 않고 그대로 앞으로 가져온다
+        Intent launchIntent = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        if (launchIntent == null) {
+            launchIntent = new Intent(this, MainActivity.class);
+        }
         PendingIntent pendingIntent = PendingIntent.getActivity(
                 this,
                 0,
@@ -402,11 +492,24 @@ public final class LocationForegroundService extends Service implements SensorEv
         );
 
         return new NotificationCompat.Builder(this, CHANNEL_ID)
-                .setContentTitle("안개 탐험 기록 중")
-                .setContentText("도보 이동을 감지해 지도의 안개를 걷고 있습니다.")
+                .setContentTitle(noticeTitle)
+                .setContentText(noticeText)
                 .setSmallIcon(android.R.drawable.ic_menu_mylocation)
                 .setOngoing(true)
+                .setOnlyAlertOnce(true)
                 .setContentIntent(pendingIntent)
+                .addAction(paused ? action("resume", "다시 시작") : action("pause", "일시정지"))
+                .addAction(action("stop", "탐험 끝내기"))
                 .build();
+    }
+
+    @NonNull
+    private NotificationCompat.Action action(@NonNull String name, @NonNull String label) {
+        Intent intent = new Intent(this, LocationForegroundService.class).setAction(name);
+        return new NotificationCompat.Action(
+                0,
+                label,
+                PendingIntent.getService(this, 0, intent, PendingIntent.FLAG_IMMUTABLE)
+        );
     }
 }

@@ -16,6 +16,7 @@ import 'fog/fog.dart';
 import 'home/map_sheet.dart';
 import 'home/settings_screen.dart';
 import 'location/demo_exploration_runner.dart';
+import 'location/exploration_notification.dart';
 import 'location/fog_location_channel.dart';
 import 'location/location_source.dart';
 import 'location/real_exploration_runner.dart';
@@ -126,8 +127,19 @@ class FogExplorerHomeShell extends StatefulWidget {
   State<FogExplorerHomeShell> createState() => _FogExplorerHomeShellState();
 }
 
-class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
+class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
+    with WidgetsBindingObserver {
   final FogMapController _fogMapController = FogMapController();
+  late final ExplorationNotification _notification = ExplorationNotification(
+    onPause: _pauseExploration,
+    onResume: _resumeExploration,
+    onStop: () {
+      if (_isExploring) unawaited(_stopExploration());
+    },
+  );
+
+  /// 최근 앱에서 화면만 닫으면 false. 탐험은 이어지고 지도는 다시 열 때 새로 만든다.
+  bool _hasActivity = true;
 
   DataSourceMode _sourceMode = isDemoBuild
       ? DataSourceMode.demo
@@ -168,12 +180,29 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadModeAndStats();
     unawaited(widget.dependencies.backupService.retryPending());
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.detached) {
+      // 네이버 지도는 닫힌 화면에 묶여 있어 다시 쓸 수 없다. 지도가 있는 화면을 걷어 낸다
+      Navigator.of(context).popUntil((Route<void> route) => route.isFirst);
+      setState(() => _hasActivity = false);
+      WidgetsBinding.instance.scheduleForcedFrame();
+    } else if (state == AppLifecycleState.resumed && !_hasActivity) {
+      setState(() => _hasActivity = true);
+      unawaited(_refreshConquestHud());
+      unawaited(widget.dependencies.backupService.retryPending());
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _notification.dispose();
     final DemoExplorationRunner? demo = _demoRunner;
     _demoRunner = null;
     if (demo != null) {
@@ -309,6 +338,7 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
       locationSourceOverride: widget.realLocationSourceFactory?.call(),
       onStateChanged: () {
         if (!mounted) return;
+        _syncNotification();
         setState(() {});
       },
       onCellsChanged: () {
@@ -364,6 +394,38 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
     }
   }
 
+  /// 탐험 중이면 알림의 요약을 바꾸고, 아니면 알림을 지운다.
+  void _syncNotification() {
+    final DemoExplorationRunner? demo = _demoRunner;
+    final RealExplorationRunner? real = _realRunner;
+    if (!(demo?.isRunning ?? real?.isRunning ?? false)) {
+      _notification.clear();
+      return;
+    }
+    _notification.update(
+      explorationNotice(
+        mode: _activeMotionMode,
+        pendingCells: _activePendingPoints.length,
+        newCells: demo?.sessionUnlockedCount ?? real?.sessionUnlockedCount ?? 0,
+        progress: widget.dependencies.sessionRecorder.progress,
+        paused: _isPaused,
+      ),
+      demo: demo != null,
+    );
+  }
+
+  bool get _isPaused => _demoRunner?.isPaused ?? _realRunner?.isPaused ?? false;
+
+  void _pauseExploration() {
+    _demoRunner?.pause();
+    _realRunner?.pause();
+  }
+
+  void _resumeExploration() {
+    _demoRunner?.resume();
+    unawaited(_realRunner?.resume());
+  }
+
   Future<void> _disposeRealRunner() async {
     final RealExplorationRunner? runner = _realRunner;
     _realRunner = null;
@@ -402,6 +464,11 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
   }
 
   Future<void> _startDemoExploration() async {
+    // 거부해도 데모는 그대로 돌고 알림만 안 보인다
+    await widget.dependencies.onboardingService.ensurePermission(
+      AppPermissionKind.notifications,
+    );
+    if (!mounted) return;
     await _disposeDemoRunner();
     _lastRecordedUnlockedCount = 0;
     _lastCameraMoveAt = null;
@@ -426,6 +493,7 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
           }
           _fogMapController.refreshFog();
         }
+        _syncNotification();
         setState(() {});
       },
       onLocationUpdated: (double lat, double lng) {
@@ -558,6 +626,7 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
       unawaited(widget.dependencies.backupService.autoBackup());
     }
     if (!mounted) return;
+    _syncNotification();
     setState(() {
       _isExploring = false;
       _sessionNewCells = 0;
@@ -763,30 +832,31 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
       body: Stack(
         fit: StackFit.expand,
         children: [
-          FogMapView(
-            dependencies: widget.dependencies,
-            sourceMode: _sourceMode,
-            currentLat: _currentLat,
-            currentLng: _currentLng,
-            pendingPoints: _activePendingPoints,
-            route: _isExploring
-                ? widget.dependencies.sessionRecorder.route
-                : const <LatLng>[],
-            controller: _fogMapController,
-            onMapLongTapped: (double lat, double lng) => _openPinEditor(
-              method: PinPickMethod.longPress,
-              lat: lat,
-              lng: lng,
+          if (_hasActivity)
+            FogMapView(
+              dependencies: widget.dependencies,
+              sourceMode: _sourceMode,
+              currentLat: _currentLat,
+              currentLng: _currentLng,
+              pendingPoints: _activePendingPoints,
+              route: _isExploring
+                  ? widget.dependencies.sessionRecorder.route
+                  : const <LatLng>[],
+              controller: _fogMapController,
+              onMapLongTapped: (double lat, double lng) => _openPinEditor(
+                method: PinPickMethod.longPress,
+                lat: lat,
+                lng: lng,
+              ),
+              onSymbolTapped: (double lat, double lng, String placeName) =>
+                  _openPinEditor(
+                    method: PinPickMethod.symbol,
+                    lat: lat,
+                    lng: lng,
+                    initialPlaceName: placeName,
+                  ),
+              onPinTapped: (_) => _openDiary(initialTabIndex: 1),
             ),
-            onSymbolTapped: (double lat, double lng, String placeName) =>
-                _openPinEditor(
-                  method: PinPickMethod.symbol,
-                  lat: lat,
-                  lng: lng,
-                  initialPlaceName: placeName,
-                ),
-            onPinTapped: (_) => _openDiary(initialTabIndex: 1),
-          ),
 
           // 걷힌 지도 위에서도 정복률이 읽히게 위쪽을 안개색으로 덮는다
           Positioned(
@@ -1036,6 +1106,7 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell> {
             onEnd: _stopExploration,
             onEndByAssistiveTech: _confirmStopExploration,
             onMyLocation: _moveToMyLocation,
+            onResume: _isPaused ? _resumeExploration : null,
             playbackBar: demo == null
                 ? null
                 : _DemoPlaybackBar(

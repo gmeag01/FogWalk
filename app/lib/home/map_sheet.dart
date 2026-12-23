@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../location/exploration_notification.dart';
 import '../sessions/session_summary.dart';
 import '../theme/app_icons.dart';
 import '../theme/app_tokens.dart';
@@ -155,6 +156,24 @@ class _CompassNeedlePainter extends CustomPainter {
   null => (label: '위치 확인 중', dot: AppColors.amber, text: AppColors.amber),
 };
 
+/// 탐험 중 알림에 넣을 요약. 하단 시트와 같은 상태 글자와 숫자를 쓴다.
+ExplorationNotice explorationNotice({
+  required MotionMode? mode,
+  required int pendingCells,
+  required int newCells,
+  required WalkProgress? progress,
+  required bool paused,
+}) => (
+  title: paused
+      ? '탐험 일시정지'
+      : '탐험 중 · ${motionStatus(mode, pendingCells).label}',
+  text:
+      '${formatClock((progress?.durationMs ?? 0) ~/ 1000)} · '
+      '${((progress?.meters ?? 0) / 1000).toStringAsFixed(2)}km · '
+      '${formatCount(progress?.steps ?? 0)}걸음 · 새 칸 +$newCells',
+  paused: paused,
+);
+
 /// 탐험 중 하단 시트의 내용(DESIGN.md 11-1).
 class ExploringPanel extends StatelessWidget {
   const ExploringPanel({
@@ -168,6 +187,7 @@ class ExploringPanel extends StatelessWidget {
     required this.onEnd,
     required this.onEndByAssistiveTech,
     required this.onMyLocation,
+    this.onResume,
     this.playbackBar,
   });
 
@@ -185,12 +205,17 @@ class ExploringPanel extends StatelessWidget {
   final VoidCallback onEndByAssistiveTech;
   final VoidCallback onMyLocation;
 
+  /// 일시정지 중일 때만 있다. 상태 줄에 다시 시작 버튼을 보여 준다.
+  final VoidCallback? onResume;
+
   /// 데모 재생 막대.
   final Widget? playbackBar;
 
   @override
   Widget build(BuildContext context) {
-    final status = motionStatus(mode, pendingCells);
+    final status = onResume == null
+        ? motionStatus(mode, pendingCells)
+        : (label: '일시정지', dot: AppColors.muted, text: AppColors.muted);
     final double size = MediaQuery.sizeOf(context).width <= 360 ? 36 : 42;
     return Padding(
       padding: const EdgeInsets.fromLTRB(22, 10, 22, 16),
@@ -234,6 +259,8 @@ class ExploringPanel extends StatelessWidget {
                   ),
                 ),
               ),
+              if (onResume != null)
+                TextButton(onPressed: onResume, child: const Text('다시 시작')),
               Text.rich(
                 TextSpan(
                   text: '오늘 새 칸 ',
