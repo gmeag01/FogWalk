@@ -256,7 +256,6 @@ class _TimelineRowState extends State<_TimelineRow> {
                     route: summary.route,
                     newCells: summary.newCells,
                     routeColor: RouteMapColors.route,
-                    cellColor: RouteMapColors.cell,
                     padding: const EdgeInsets.all(8),
                     strokeWidth: 3,
                   ),

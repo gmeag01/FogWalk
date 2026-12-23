@@ -149,7 +149,6 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
                       route: widget.route,
                       newCells: widget.newCells,
                       routeColor: RouteMapColors.route,
-                      cellColor: RouteMapColors.cell,
                       routeOutline: RouteMapColors.outline,
                       pins: widget.pins,
                       padding: _padding,

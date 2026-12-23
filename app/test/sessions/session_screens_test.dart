@@ -210,7 +210,7 @@ void main() {
           home: Center(
             child: ShareCard(
               summary: summary,
-              shape: (route: summary.route, newCells: summary.newCells),
+              route: summary.route,
               square: true,
               map: map,
             ),

@@ -121,7 +121,6 @@ class _SessionMapState extends State<SessionMap> {
             route: widget.route,
             newCells: widget.newCells,
             routeColor: RouteMapColors.route,
-            cellColor: RouteMapColors.cell,
             routeOutline: RouteMapColors.outline,
             padding: padding,
             showEnds: true,

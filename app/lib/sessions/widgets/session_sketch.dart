@@ -107,7 +107,6 @@ class SessionSketch extends StatelessWidget {
     required this.route,
     required this.newCells,
     required this.routeColor,
-    required this.cellColor,
     this.routeOutline,
     this.padding = EdgeInsets.zero,
     this.showEnds = false,
@@ -118,7 +117,6 @@ class SessionSketch extends StatelessWidget {
   final List<LatLng> route;
   final List<LatLng> newCells;
   final Color routeColor;
-  final Color cellColor;
 
   /// 지도 위에서 경로가 길과 구분되게 두르는 테두리. 지도가 없으면 두지 않는다.
   final Color? routeOutline;
@@ -140,7 +138,6 @@ class SessionSketch extends StatelessWidget {
       route,
       newCells,
       routeColor,
-      cellColor,
       routeOutline,
       padding,
       showEnds,
@@ -155,7 +152,6 @@ class _SketchPainter extends CustomPainter {
     this.route,
     this.newCells,
     this.routeColor,
-    this.cellColor,
     this.routeOutline,
     this.padding,
     this.showEnds,
@@ -166,7 +162,6 @@ class _SketchPainter extends CustomPainter {
   final List<LatLng> route;
   final List<LatLng> newCells;
   final Color routeColor;
-  final Color cellColor;
   final Color? routeOutline;
   final EdgeInsets padding;
   final bool showEnds;
@@ -184,7 +179,7 @@ class _SketchPainter extends CustomPainter {
     if (viewport == null) return;
     final Offset Function(double, double) project = viewport.project;
 
-    final Paint cellPaint = Paint()..color = cellColor;
+    final Paint cellPaint = Paint()..color = RouteMapColors.cell;
     for (final List<FogGeoPoint> ring in cellRings(newCells)) {
       final Offset center = ring
           .take(6)
@@ -244,7 +239,6 @@ class _SketchPainter extends CustomPainter {
       route != old.route ||
       newCells != old.newCells ||
       routeColor != old.routeColor ||
-      cellColor != old.cellColor ||
       routeOutline != old.routeOutline ||
       padding != old.padding ||
       pins != old.pins;

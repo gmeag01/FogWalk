@@ -111,19 +111,11 @@ MapEntry<String, double>? topDongGain(ExplorationSession session) {
   return top;
 }
 
-/// 공유 카드에 그릴 경로와 새 칸.
-typedef SharedShape = ({List<LatLng> route, List<LatLng> newCells});
-
 /// SES-5: 시작점이나 끝점에서 [radiusM] 안에 있는 앞뒤 경로를 잘라 낸다.
 ///
 /// 되돌아오는 길은 200m를 걸어도 집 앞일 수 있어서, 걸은 거리가 아니라 직선거리로 자른다.
-/// 경로가 남으면 그 양 끝을 잇는 새 칸도 집 위치를 드러내므로 같이 뺀다.
-SharedShape trimForSharing(
-  List<LatLng> route,
-  List<LatLng> newCells, {
-  double radiusM = 200,
-}) {
-  if (route.length < 2) return (route: const <LatLng>[], newCells: newCells);
+List<LatLng> trimForSharing(List<LatLng> route, {double radiusM = 200}) {
+  if (route.length < 2) return const <LatLng>[];
   bool isFar(LatLng p) =>
       distanceM(p.lat, p.lng, route.first.lat, route.first.lng) >= radiusM &&
       distanceM(p.lat, p.lng, route.last.lat, route.last.lng) >= radiusM;
@@ -142,11 +134,8 @@ SharedShape trimForSharing(
   ];
   final int from = dense.indexWhere(isFar);
   final int to = dense.lastIndexWhere(isFar);
-  if (from == to) return (route: const <LatLng>[], newCells: newCells);
-  return (
-    route: dense.sublist(from, to + 1),
-    newCells: newCells.where(isFar).toList(),
-  );
+  if (from == to) return const <LatLng>[];
+  return dense.sublist(from, to + 1);
 }
 
 String formatKm(double meters) => '${(meters / 1000).toStringAsFixed(2)} km';

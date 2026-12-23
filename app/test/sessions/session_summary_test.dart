@@ -14,37 +14,26 @@ void main() {
 
   test('점이 두 개뿐인 긴 경로도 양 끝에서 200m를 잘라 낸다', () {
     final List<LatLng> route = <LatLng>[north(0), north(1000)];
-    final SharedShape shape = trimForSharing(route, <LatLng>[
-      north(50),
-      north(500),
-      north(950),
-    ]);
+    final List<LatLng> shared = trimForSharing(route);
 
-    expect(dist(shape.route.first, route.first), inInclusiveRange(200, 206));
-    expect(dist(shape.route.last, route.last), inInclusiveRange(200, 206));
-    expect(shape.newCells, <LatLng>[north(500)]);
+    expect(dist(shared.first, route.first), inInclusiveRange(200, 206));
+    expect(dist(shared.last, route.last), inInclusiveRange(200, 206));
   });
 
   test('집 앞으로 되돌아와 끝난 경로는 걸은 거리가 아니라 직선거리로 자른다', () {
     // 집에서 700m 나갔다가 집에서 150m 떨어진 곳에서 끝난다
     final List<LatLng> route = <LatLng>[north(0), north(700), north(150)];
-    final SharedShape shape = trimForSharing(route, const <LatLng>[]);
+    final List<LatLng> shared = trimForSharing(route);
 
-    for (final LatLng end in <LatLng>[shape.route.first, shape.route.last]) {
+    for (final LatLng end in <LatLng>[shared.first, shared.last]) {
       expect(dist(end, route.first), greaterThanOrEqualTo(200));
       expect(dist(end, route.last), greaterThanOrEqualTo(200));
     }
   });
 
-  test('짧은 경로는 선을 모두 빼고 새 칸만 남긴다', () {
-    final SharedShape shape = trimForSharing(
-      <LatLng>[north(0), north(300)],
-      <LatLng>[north(100)],
-    );
-
-    expect(shape.route, isEmpty);
-    expect(shape.newCells, <LatLng>[north(100)]);
-    expect(trimForSharing(const <LatLng>[], const <LatLng>[]).route, isEmpty);
+  test('짧은 경로는 선을 모두 뺀다', () {
+    expect(trimForSharing(<LatLng>[north(0), north(300)]), isEmpty);
+    expect(trimForSharing(const <LatLng>[]), isEmpty);
   });
 
   test('경로가 여백 안에 들어오고 축척이 네이버 지도와 같다', () {

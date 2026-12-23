@@ -15,6 +15,7 @@ import '../../data/database/app_database.dart';
 import '../../fog/naver_map_bootstrap.dart';
 import '../../theme/app_tokens.dart';
 import '../../theme/fold_constrained_layout.dart';
+import '../session_recorder.dart';
 import '../session_summary.dart';
 import 'session_map.dart';
 import 'session_sketch.dart';
@@ -31,17 +32,14 @@ class ShareCardScreen extends StatefulWidget {
 
 class _ShareCardScreenState extends State<ShareCardScreen> {
   final GlobalKey _cardKey = GlobalKey();
-  late final SharedShape _shape = trimForSharing(
-    widget.summary.route,
-    widget.summary.newCells,
-  );
+  late final List<LatLng> _route = trimForSharing(widget.summary.route);
   bool _square = false;
   bool _sharing = false;
 
-  /// 200m를 잘라 남은 경로가 없으면 카드에는 집 근처일 수 있는 칸만 남는다.
-  /// 그 칸을 지도에 올리면 위치가 드러나므로 지도를 깔지 않는다(SES-5).
+  /// 200m를 잘라 남은 경로가 없으면 지도에 그릴 것이 없고,
+  /// 지도만 깔면 집 근처가 드러나므로 지도를 깔지 않는다(SES-5).
   late final bool _useMap =
-      NaverMapBootstrap.isInitialized && _shape.route.isNotEmpty;
+      NaverMapBootstrap.isInitialized && _route.isNotEmpty;
 
   // 비율(1:1이면 true)마다 지도를 따로 캡처한다
   final Map<bool, ImageProvider> _maps = <bool, ImageProvider>{};
@@ -117,8 +115,8 @@ class _ShareCardScreenState extends State<ShareCardScreen> {
     return RouteBackgroundMap(
       key: ValueKey<bool>(square),
       viewport: RouteViewport.fit(
-        route: _shape.route,
-        newCells: _shape.newCells,
+        route: _route,
+        newCells: const <LatLng>[],
         size: ShareCard.sizeOf(square: square),
         padding: ShareCard.sketchPadding(square: square),
       )!,
@@ -157,7 +155,7 @@ class _ShareCardScreenState extends State<ShareCardScreen> {
                             key: _cardKey,
                             child: ShareCard(
                               summary: widget.summary,
-                              shape: _shape,
+                              route: _route,
                               square: _square,
                               map: _maps[_square],
                             ),
@@ -222,7 +220,7 @@ class ShareCard extends StatelessWidget {
   const ShareCard({
     super.key,
     required this.summary,
-    required this.shape,
+    required this.route,
     required this.square,
     this.map,
   });
@@ -242,7 +240,9 @@ class ShareCard extends StatelessWidget {
       EdgeInsets.fromLTRB(_margin, 72, _margin, square ? 116 : 144);
 
   final SessionSummary summary;
-  final SharedShape shape;
+
+  /// 양 끝을 잘라 낸 경로([trimForSharing]). 새 칸은 그리지 않는다(SES-4).
+  final List<LatLng> route;
   final bool square;
 
   /// 카드와 같은 크기로 캡처한 지도. 없으면 어두운 바탕만 쓴다.
@@ -288,12 +288,9 @@ class ShareCard extends StatelessWidget {
               ),
             ],
             SessionSketch(
-              route: shape.route,
-              newCells: shape.newCells,
+              route: route,
+              newCells: const <LatLng>[],
               routeColor: _accent,
-              cellColor: map == null
-                  ? _accent.withValues(alpha: 0.18)
-                  : RouteMapColors.cell,
               routeOutline: map == null ? null : RouteMapColors.outline,
               padding: sketch,
             ),
