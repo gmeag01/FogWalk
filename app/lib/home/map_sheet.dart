@@ -191,6 +191,7 @@ class ExploringPanel extends StatelessWidget {
     this.playbackBar,
     this.activityPermissionDenied = false,
     this.onOpenPermissionSettings,
+    this.pinLoading = false,
   });
 
   final MotionMode? mode;
@@ -218,6 +219,9 @@ class ExploringPanel extends StatelessWidget {
 
   /// 걸음 권한 안내의 `[설정 열기]` 콜백.
   final VoidCallback? onOpenPermissionSettings;
+
+  /// `PIN-3`: 내 위치 핀 좌표 측정 중(최대 15초)이면 true.
+  final bool pinLoading;
 
   @override
   Widget build(BuildContext context) {
@@ -375,7 +379,12 @@ class ExploringPanel extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _RoundAction(label: '핀 남기기', icon: AppIcons.pin, onTap: onAddPin),
+              _RoundAction(
+                label: '핀 남기기',
+                icon: AppIcons.pin,
+                loading: pinLoading,
+                onTap: onAddPin,
+              ),
               _HoldToEndButton(
                 saving: saving,
                 onEnd: onEnd,
@@ -421,11 +430,13 @@ class _RoundAction extends StatelessWidget {
     required this.label,
     required this.icon,
     required this.onTap,
+    this.loading = false,
   });
 
   final String label;
   final IconData icon;
   final VoidCallback onTap;
+  final bool loading;
 
   @override
   Widget build(BuildContext context) => MergeSemantics(
@@ -440,11 +451,21 @@ class _RoundAction extends StatelessWidget {
                 color: AppColors.raised,
                 shape: const CircleBorder(),
                 child: InkWell(
-                  onTap: onTap,
+                  onTap: loading ? null : onTap,
                   customBorder: const CircleBorder(),
                   child: SizedBox.square(
                     dimension: 56,
-                    child: Icon(icon, size: 22, color: AppColors.paper),
+                    child: loading
+                        ? const Center(
+                            child: SizedBox.square(
+                              dimension: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.2,
+                                color: AppColors.paper,
+                              ),
+                            ),
+                          )
+                        : Icon(icon, size: 22, color: AppColors.paper),
                   ),
                 ),
               ),
