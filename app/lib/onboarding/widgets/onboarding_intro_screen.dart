@@ -1,13 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme/app_tokens.dart';
-import '../../theme/fogwalk_mascot.dart';
 import '../../theme/fold_constrained_layout.dart';
 
 /// 와이어프레임 `03 첫 실행 (#intro)` · `ONB-1` 준수 첫 실행 화면.
 ///
 /// - 상단 `F O G W A L K` (17 Bold lime)
-/// - 중앙 7개 육각형 클러스터 + 여우 마스코트
 /// - `걸을수록 선명해지는 나만의 지도` (28 Bold) + 서브 카피 2줄
 /// - 하단 `[지도 둘러보기]` (56pt lime) — 이 시점에는 권한 팝업을 띄우지 않는다.
 class OnboardingIntroScreen extends StatefulWidget {
@@ -61,9 +59,7 @@ class _OnboardingIntroScreenState extends State<OnboardingIntroScreen> {
                     letterSpacing: 3.0,
                   ),
                 ),
-                const Spacer(flex: 2),
-                const Center(child: FogWalkHeroMascot(size: 228)),
-                const Spacer(flex: 2),
+                const Spacer(),
                 const Text(
                   '걸을수록 선명해지는\n나만의 지도',
                   textAlign: TextAlign.center,
@@ -85,7 +81,7 @@ class _OnboardingIntroScreenState extends State<OnboardingIntroScreen> {
                     height: 1.65,
                   ),
                 ),
-                const Spacer(flex: 2),
+                const Spacer(),
                 FilledButton(
                   onPressed: _submitting ? null : _finish,
                   child: const Text('지도 둘러보기'),
