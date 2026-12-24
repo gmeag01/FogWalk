@@ -1589,6 +1589,7 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
             progress: widget.dependencies.sessionRecorder.progress,
             saving: _isSaving,
             onAddPin: () => _openPinEditor(method: PinPickMethod.myLocation),
+            onPause: _pauseExploration,
             onEnd: _stopExploration,
             onEndByAssistiveTech: _confirmStopExploration,
             onMyLocation: _moveToMyLocation,

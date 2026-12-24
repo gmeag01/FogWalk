@@ -8,13 +8,22 @@ extension ExploreActions on WidgetTester {
     Duration hold = const Duration(milliseconds: 1100),
   ]) async {
     final TestGesture gesture = await startGesture(
-      getCenter(find.text('길게 눌러 끝내기')) - const Offset(0, 40),
+      getCenter(find.text('길게 눌러 끝내기')) - const Offset(0, 60),
     );
     await pump(kPressTimeout); // 누른 것으로 인정될 때까지
     await pump(); // 애니메이션 시작
     await pump(hold);
     await gesture.up();
     await pump();
+  }
+
+  /// 같은 버튼을 짧게 누른다. 일시정지하거나 다시 시작한다.
+  Future<void> tapPauseButton() async {
+    await tapAt(getCenter(find.text('길게 눌러 끝내기')) - const Offset(0, 60));
+    await runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 400)),
+    );
+    await pumpAndSettle();
   }
 
   Future<void> openDevTools() async {

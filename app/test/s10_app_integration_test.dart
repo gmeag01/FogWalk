@@ -125,6 +125,72 @@ void main() {
       await deps.dispose();
     },
   );
+  testWidgets('지도 화면의 종료 버튼을 짧게 누르면 일시정지하고, 다시 누르면 이어 간다', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final AppDependencies deps = AppDependencies.inMemory(
+      permissionBridge: FakePermissionBridge(
+        initialStates: <AppPermissionKind, PermissionGrantState>{
+          for (final AppPermissionKind kind in AppPermissionKind.values)
+            kind: PermissionGrantState.granted,
+        },
+        ignoringBatteryOptimizations: true,
+        manufacturer: 'google',
+      ),
+    );
+    final _TestRealLocationSource source = _TestRealLocationSource();
+    addTearDown(source.dispose);
+    await tester.pumpWidget(
+      FogExplorerApp(
+        dependencies: deps,
+        realLocationSourceFactory: () => source,
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.tap(find.text('탐험 시작'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    // 화면 읽기 도구에서는 두 번 탭하면 일시정지, 길게 누르면 끝내기 확인이다
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('탐험 일시정지')),
+      isSemantics(hasTapAction: true, hasLongPressAction: true),
+    );
+
+    await tester.tapPauseButton();
+    expect(find.text('일시정지'), findsOneWidget);
+    expect(find.text('눌러서 다시 시작'), findsOneWidget);
+
+    // 끝내려다 일찍 떼면 안내만 하고 멈춘 채로 둔다
+    await tester.holdToEnd(const Duration(milliseconds: 700));
+    await tester.pumpAndSettle();
+    expect(find.text('길게 누르면 탐험이 끝나요.'), findsOneWidget);
+    expect(find.text('일시정지'), findsOneWidget);
+    ScaffoldMessenger.of(tester.element(find.text('일시정지')))
+        .removeCurrentSnackBar();
+    await tester.pumpAndSettle();
+
+    await tester.tapPauseButton();
+    expect(find.text('일시정지'), findsNothing);
+    expect(find.text('눌러서 일시정지'), findsOneWidget);
+
+    // 멈춘 채로도 길게 누르면 끝난다
+    await tester.tapPauseButton();
+    await tester.holdToEnd();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 400)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('공유 카드 만들기'), findsOneWidget);
+    expect(source.isRunning, isFalse);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(Duration.zero);
+    await deps.dispose();
+  });
   testWidgets('알림에서 일시정지·다시 시작하고, 화면이 닫힌 채 끝내도 다시 열면 요약이 보인다', (
     WidgetTester tester,
   ) async {
