@@ -29,8 +29,11 @@ final class FogRenderConfig {
     this.cellOutlineGlobalZIndex = 7,
     this.pendingGlobalZIndex = 10,
     this.routeGlobalZIndex = 20,
+    this.discoveryGlobalZIndex = 40,
+    this.recommendationGlobalZIndex = 45,
     this.pinGlobalZIndex = 50,
     this.userLocationGlobalZIndex = 60,
+    this.minRecommendationZoom = 13.0,
     this.maxRenderedCellOutlines = 250,
     this.sigunguMaxFogOpacity = 0.72,
     this.sigunguMinFogOpacity = 0.10,
@@ -64,8 +67,11 @@ final class FogRenderConfig {
   final int cellOutlineGlobalZIndex;
   final int pendingGlobalZIndex;
   final int routeGlobalZIndex;
+  final int discoveryGlobalZIndex;
+  final int recommendationGlobalZIndex;
   final int pinGlobalZIndex;
   final int userLocationGlobalZIndex;
+  final double minRecommendationZoom;
   final int maxRenderedCellOutlines;
   final double sigunguMaxFogOpacity;
   final double sigunguMinFogOpacity;

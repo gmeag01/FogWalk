@@ -18,6 +18,7 @@ import 'fog_models.dart';
 import 'fog_overlay_differ.dart';
 import 'fog_region_builder.dart';
 import 'fog_soft_edge.dart';
+import 'fog_spot_overlays.dart';
 import 'map_symbols.dart';
 
 /// 네이버 지도 위 역안개·지나친 칸·보류 칸·핀·현위치 오버레이를 플리커링 없이 동기화한다.
@@ -39,7 +40,13 @@ final class FogOverlayController {
     ValueNotifier<FogRenderStats>? statsNotifier,
     ValueNotifier<FogDevPreviewMode>? previewModeNotifier,
     ValueNotifier<bool>? showCellBordersNotifier,
+    List<FogDiscoverySpot> discoverySpots = const <FogDiscoverySpot>[],
+    this._showRecommendations = false,
+    List<FogRecommendedSpot> recommendedSpots = const <FogRecommendedSpot>[],
     this.onPinTapped,
+    this.onDiscoverySpotTapped,
+    this.onRecommendedSpotTapped,
+    this.onViewportBoundsChanged,
   }) : zoomNotifier = zoomNotifier ?? ValueNotifier<double>(15.2),
        statsNotifier =
            statsNotifier ??
@@ -49,6 +56,10 @@ final class FogOverlayController {
            ValueNotifier<FogDevPreviewMode>(FogDevPreviewMode.live),
        showCellBordersNotifier =
            showCellBordersNotifier ?? ValueNotifier<bool>(false),
+       _discoverySpots = List<FogDiscoverySpot>.unmodifiable(discoverySpots),
+       _recommendedSpots = List<FogRecommendedSpot>.unmodifiable(
+         recommendedSpots,
+       ),
        _ownsZoomNotifier = zoomNotifier == null,
        _ownsStatsNotifier = statsNotifier == null,
        _ownsPreviewModeNotifier = previewModeNotifier == null,
@@ -58,6 +69,9 @@ final class FogOverlayController {
   final FogCellGeometry _geometry;
   final FogRenderConfig _config;
   final void Function(String pinId)? onPinTapped;
+  final void Function(FogDiscoverySpot spot)? onDiscoverySpotTapped;
+  final void Function(FogRecommendedSpot spot)? onRecommendedSpotTapped;
+  final void Function(FogBounds bounds, double zoom)? onViewportBoundsChanged;
 
   final ValueNotifier<double> zoomNotifier;
   final ValueNotifier<double>? bearingNotifier;
@@ -76,6 +90,20 @@ final class FogOverlayController {
   double _currentLng;
   Set<({double lat, double lng})> _pendingPoints =
       const <({double lat, double lng})>{};
+  List<FogDiscoverySpot> _discoverySpots;
+  bool _showRecommendations;
+  List<FogRecommendedSpot> _recommendedSpots;
+  FogBounds? _lastContentBounds;
+  bool _viewportDirty = true;
+
+  @visibleForTesting
+  List<FogDiscoverySpot> get discoverySpots => _discoverySpots;
+
+  @visibleForTesting
+  bool get showRecommendations => _showRecommendations;
+
+  @visibleForTesting
+  List<FogRecommendedSpot> get recommendedSpots => _recommendedSpots;
 
   StreamSubscription<OnCameraChangedParams>? _cameraSub;
   StreamSubscription<int>? _unlockedCountSub;
@@ -91,10 +119,19 @@ final class FogOverlayController {
   String? _lastRenderSignature;
 
   final Map<String, NMarker> _activePinMarkers = <String, NMarker>{};
+  final Map<String, NMarker> _activeDiscoveryMarkers = <String, NMarker>{};
+  final Map<String, FogDiscoverySpot> _activeDiscoverySpots =
+      <String, FogDiscoverySpot>{};
+  final Map<String, NMarker> _activeRecommendedMarkers = <String, NMarker>{};
+  final Map<String, FogRecommendedSpot> _activeRecommendedSpots =
+      <String, FogRecommendedSpot>{};
   NMarker? _userLocationMarker;
   NOverlayImage? _pinIcon;
   NOverlayImage? _locationIcon;
   NOverlayImage? _headingIcon;
+  NOverlayImage? _discoveryIcon;
+  final Map<RecommendationTier, NOverlayImage> _recommendationIcons =
+      <RecommendationTier, NOverlayImage>{};
 
   /// 마지막으로 방향을 잰 위치. 여기서 5m 넘게 움직이면 방향을 다시 잰다.
   ({double lat, double lng})? _headingFrom;
@@ -117,9 +154,19 @@ final class FogOverlayController {
 
     _cameraSub?.cancel();
     _cameraSub = controller.nowCameraPositionStream.listen((event) {
+      final bool wasRecVisible =
+          _showRecommendations &&
+          zoomNotifier.value >= _config.minRecommendationZoom;
       zoomNotifier.value = event.position.zoom;
       bearingNotifier?.value = event.position.bearing;
+      final bool isRecVisible =
+          _showRecommendations &&
+          zoomNotifier.value >= _config.minRecommendationZoom;
+      if (wasRecVisible != isRecVisible) {
+        unawaited(_syncRecommendedMarkers());
+      }
       if (event.isIdle) {
+        _viewportDirty = true;
         scheduleFogRefresh(delayMs: _config.cameraIdleDebounceMs);
       }
     });
@@ -131,10 +178,19 @@ final class FogOverlayController {
     } catch (_) {
       // 그림을 못 만들면 네이버 기본 마커를 쓴다
     }
+    try {
+      _discoveryIcon = await MapSymbols.discoveryImage();
+      for (final RecommendationTier tier in RecommendationTier.values) {
+        _recommendationIcons[tier] = await MapSymbols.recommendationImage(tier);
+      }
+    } catch (_) {
+      // 그림을 못 만들면 네이버 기본 마커를 쓴다
+    }
     if (_disposed) return;
 
     // 그림보다 먼저 넣으면, 탐험 중에 다시 연 지도에서 내 위치 점이 크기 없이 만들어진다
     _mapController = controller;
+    _viewportDirty = true;
     final ({double lat, double lng, double? zoom, double? bearing})? pending =
         _pendingCameraMove;
     _pendingCameraMove = null;
@@ -149,7 +205,9 @@ final class FogOverlayController {
     _subscribeDataStreams();
     await _syncUserLocationMarker();
     await _syncRoute();
+    await _syncDiscoveryMarkers();
     await refreshFog();
+    await _syncRecommendedMarkers();
   }
 
   void _subscribeDataStreams() {
@@ -181,6 +239,9 @@ final class FogOverlayController {
     required double currentLng,
     required Set<({double lat, double lng})> pendingPoints,
     required List<({double lat, double lng})> route,
+    List<FogDiscoverySpot>? discoverySpots,
+    bool? showRecommendations,
+    List<FogRecommendedSpot>? recommendedSpots,
   }) {
     if (_disposed) return;
 
@@ -188,6 +249,14 @@ final class FogOverlayController {
     final bool locationChanged =
         _currentLat != currentLat || _currentLng != currentLng;
     final bool pendingChanged = !_sameCoordSet(_pendingPoints, pendingPoints);
+    final bool discoveryChanged =
+        discoverySpots != null && !listEquals(_discoverySpots, discoverySpots);
+    final bool showRecommendationsChanged =
+        showRecommendations != null &&
+        _showRecommendations != showRecommendations;
+    final bool recommendedChanged =
+        recommendedSpots != null &&
+        !listEquals(_recommendedSpots, recommendedSpots);
 
     _sourceMode = sourceMode;
     _currentLat = currentLat;
@@ -195,12 +264,29 @@ final class FogOverlayController {
     _pendingPoints = pendingPoints;
     final bool routeChanged = _route.length != route.length;
     _route = route;
+    if (discoveryChanged) {
+      _discoverySpots = List<FogDiscoverySpot>.unmodifiable(discoverySpots);
+    }
+    if (showRecommendationsChanged) {
+      _showRecommendations = showRecommendations;
+    }
+    if (recommendedChanged) {
+      _recommendedSpots = List<FogRecommendedSpot>.unmodifiable(
+        recommendedSpots,
+      );
+    }
 
     if (routeChanged) {
       unawaited(_syncRoute());
     }
     if (locationChanged) {
       unawaited(_syncUserLocationMarker());
+    }
+    if (discoveryChanged) {
+      unawaited(_syncDiscoveryMarkers());
+    }
+    if (showRecommendationsChanged || recommendedChanged) {
+      unawaited(_syncRecommendedMarkers());
     }
     if (modeChanged) {
       _subscribeDataStreams();
@@ -256,6 +342,7 @@ final class FogOverlayController {
     );
     if (zoom != null) {
       zoomNotifier.value = zoom;
+      _viewportDirty = true;
       scheduleFogRefresh(delayMs: 0);
     }
   }
@@ -334,12 +421,20 @@ final class FogOverlayController {
         if (_disposed) break;
 
         final NLatLngBounds rawBounds = await controller.getContentBounds();
-        final FogBounds viewportBounds = FogBounds(
+        final FogBounds rawViewportBounds = FogBounds(
           south: rawBounds.southWest.latitude,
           west: rawBounds.southWest.longitude,
           north: rawBounds.northEast.latitude,
           east: rawBounds.northEast.longitude,
-        ).expanded(_config.viewportExpandScale);
+        );
+        _lastContentBounds = rawViewportBounds;
+        final FogBounds viewportBounds = rawViewportBounds.expanded(
+          _config.viewportExpandScale,
+        );
+        if (_viewportDirty) {
+          _viewportDirty = false;
+          onViewportBoundsChanged?.call(rawViewportBounds, zoomNotifier.value);
+        }
 
         final FogZoomLevel zoomLevel = FogZoomLevel.fromZoom(
           zoomNotifier.value,
@@ -387,6 +482,9 @@ final class FogOverlayController {
 
         if (_disposed) break;
         await _applyDiff(controller, built.specs);
+        if (_showRecommendations || _activeRecommendedMarkers.isNotEmpty) {
+          await _syncRecommendedMarkers();
+        }
 
         statsNotifier.value = FogRenderStats(
           mergeMs: built.mergeMs,
@@ -1084,6 +1182,191 @@ final class FogOverlayController {
         .toList(growable: false);
     for (final String staleId in staleIds) {
       final NMarker? stale = _activePinMarkers.remove(staleId);
+      if (stale != null) {
+        await controller.deleteOverlay(stale.info);
+      }
+    }
+  }
+
+  /// 패시브 모드 발견 스팟 마커를 안개 위에 인플레이스로 동기화한다.
+  Future<void> _syncDiscoveryMarkers() async {
+    final NaverMapController? controller = _mapController;
+    if (_disposed || controller == null) return;
+
+    final List<FogDiscoverySpot> visible =
+        FogSpotOverlayPlanner.visibleDiscoverySpots(_discoverySpots);
+    final FogSpotMarkerDiff<FogDiscoverySpot> diff =
+        FogSpotOverlayPlanner.diff<FogDiscoverySpot>(
+          activeByMarkerId: _activeDiscoverySpots,
+          nextItems: visible,
+          markerIdOf: (FogDiscoverySpot spot) =>
+              FogSpotOverlayPlanner.discoveryMarkerId(spot.id),
+        );
+    if (diff.isEmpty) return;
+
+    for (final FogDiscoverySpot spot in diff.toUpdate) {
+      final String markerId = FogSpotOverlayPlanner.discoveryMarkerId(spot.id);
+      final NMarker? existing = _activeDiscoveryMarkers[markerId];
+      if (existing != null) {
+        final NLatLng nextPos = NLatLng(spot.lat, spot.lng);
+        if (existing.position != nextPos) {
+          existing.setPosition(nextPos);
+        }
+        if (existing.caption?.text != spot.captionText) {
+          existing.setCaption(
+            NOverlayCaption(
+              text: spot.captionText,
+              color: AppColors.paper,
+              haloColor: AppColors.onAccent,
+              textSize: 11,
+            ),
+          );
+        }
+      }
+      _activeDiscoverySpots[markerId] = spot;
+    }
+
+    if (diff.toAdd.isNotEmpty) {
+      final Set<NAddableOverlay> toAdd = <NAddableOverlay>{};
+      for (final FogDiscoverySpot spot in diff.toAdd) {
+        final String markerId = FogSpotOverlayPlanner.discoveryMarkerId(
+          spot.id,
+        );
+        final NMarker marker = NMarker(
+          id: markerId,
+          position: NLatLng(spot.lat, spot.lng),
+          icon: _discoveryIcon,
+          size: _discoveryIcon == null
+              ? NMarker.autoSize
+              : MapSymbols.discoverySize,
+          anchor: _discoveryIcon == null
+              ? NMarker.defaultAnchor
+              : MapSymbols.discoveryAnchor,
+          caption: NOverlayCaption(
+            text: spot.captionText,
+            color: AppColors.paper,
+            haloColor: AppColors.onAccent,
+            textSize: 11,
+          ),
+        )..setGlobalZIndex(_config.discoveryGlobalZIndex);
+        if (onDiscoverySpotTapped != null) {
+          marker.setOnTapListener((_) {
+            final FogDiscoverySpot? latest = _activeDiscoverySpots[markerId];
+            if (latest != null) {
+              onDiscoverySpotTapped?.call(latest);
+            }
+          });
+        }
+        _activeDiscoveryMarkers[markerId] = marker;
+        _activeDiscoverySpots[markerId] = spot;
+        toAdd.add(marker);
+      }
+      await controller.addOverlayAll(toAdd);
+    }
+
+    for (final String staleId in diff.staleIds) {
+      _activeDiscoverySpots.remove(staleId);
+      final NMarker? stale = _activeDiscoveryMarkers.remove(staleId);
+      if (stale != null) {
+        await controller.deleteOverlay(stale.info);
+      }
+    }
+  }
+
+  /// `[추천 보기]` ON 및 `Z ≥ 13` Viewport BBox 내 추천 스팟 마커를 동기화한다.
+  Future<void> _syncRecommendedMarkers() async {
+    final NaverMapController? controller = _mapController;
+    if (_disposed || controller == null) return;
+
+    final List<FogRecommendedSpot> visible =
+        FogSpotOverlayPlanner.visibleRecommendedSpots(
+          spots: _recommendedSpots,
+          showRecommendations: _showRecommendations,
+          zoom: zoomNotifier.value,
+          minZoom: _config.minRecommendationZoom,
+          viewportBounds: _lastContentBounds,
+        );
+    final FogSpotMarkerDiff<FogRecommendedSpot> diff =
+        FogSpotOverlayPlanner.diff<FogRecommendedSpot>(
+          activeByMarkerId: _activeRecommendedSpots,
+          nextItems: visible,
+          markerIdOf: (FogRecommendedSpot spot) =>
+              FogSpotOverlayPlanner.recommendationMarkerId(spot.id),
+        );
+    if (diff.isEmpty) return;
+
+    for (final FogRecommendedSpot spot in diff.toUpdate) {
+      final String markerId = FogSpotOverlayPlanner.recommendationMarkerId(
+        spot.id,
+      );
+      final FogRecommendedSpot? prev = _activeRecommendedSpots[markerId];
+      final NMarker? existing = _activeRecommendedMarkers[markerId];
+      if (existing != null) {
+        final NLatLng nextPos = NLatLng(spot.lat, spot.lng);
+        if (existing.position != nextPos) {
+          existing.setPosition(nextPos);
+        }
+        if (existing.caption?.text != spot.captionText) {
+          existing.setCaption(
+            NOverlayCaption(
+              text: spot.captionText,
+              color: AppColors.paper,
+              haloColor: AppColors.onAccent,
+              textSize: 12,
+            ),
+          );
+        }
+        if (prev != null && prev.tier != spot.tier) {
+          final NOverlayImage? nextIcon = _recommendationIcons[spot.tier];
+          if (nextIcon != null) {
+            existing.setIcon(nextIcon);
+          }
+        }
+      }
+      _activeRecommendedSpots[markerId] = spot;
+    }
+
+    if (diff.toAdd.isNotEmpty) {
+      final Set<NAddableOverlay> toAdd = <NAddableOverlay>{};
+      for (final FogRecommendedSpot spot in diff.toAdd) {
+        final String markerId = FogSpotOverlayPlanner.recommendationMarkerId(
+          spot.id,
+        );
+        final NOverlayImage? icon = _recommendationIcons[spot.tier];
+        final NMarker marker = NMarker(
+          id: markerId,
+          position: NLatLng(spot.lat, spot.lng),
+          icon: icon,
+          size: icon == null ? NMarker.autoSize : MapSymbols.recommendationSize,
+          anchor: icon == null
+              ? NMarker.defaultAnchor
+              : MapSymbols.recommendationAnchor,
+          caption: NOverlayCaption(
+            text: spot.captionText,
+            color: AppColors.paper,
+            haloColor: AppColors.onAccent,
+            textSize: 12,
+          ),
+        )..setGlobalZIndex(_config.recommendationGlobalZIndex);
+        if (onRecommendedSpotTapped != null) {
+          marker.setOnTapListener((_) {
+            final FogRecommendedSpot? latest =
+                _activeRecommendedSpots[markerId];
+            if (latest != null) {
+              onRecommendedSpotTapped?.call(latest);
+            }
+          });
+        }
+        _activeRecommendedMarkers[markerId] = marker;
+        _activeRecommendedSpots[markerId] = spot;
+        toAdd.add(marker);
+      }
+      await controller.addOverlayAll(toAdd);
+    }
+
+    for (final String staleId in diff.staleIds) {
+      _activeRecommendedSpots.remove(staleId);
+      final NMarker? stale = _activeRecommendedMarkers.remove(staleId);
       if (stale != null) {
         await controller.deleteOverlay(stale.info);
       }
