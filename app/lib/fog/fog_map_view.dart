@@ -12,6 +12,7 @@ import 'fog_cell_geometry.dart';
 import 'fog_models.dart';
 import 'fog_overlay_controller.dart';
 import 'fog_overlay_differ.dart';
+import 'fog_spot_overlays.dart';
 import 'naver_map_bootstrap.dart';
 
 /// 부모 위젯이 `NaverMap` 위젯을 리빌드하지 않고 카메라·안개 갱신을 제어하는 핸들.
@@ -125,12 +126,18 @@ class FogMapView extends StatefulWidget {
     required this.currentLng,
     this.pendingPoints = const <({double lat, double lng})>{},
     this.route = const <({double lat, double lng})>[],
+    this.discoverySpots = const <FogDiscoverySpot>[],
+    this.showRecommendations = false,
+    this.recommendedSpots = const <FogRecommendedSpot>[],
     this.controller,
     this.geometry,
     this.config = const FogRenderConfig(),
     this.onMapLongTapped,
     this.onSymbolTapped,
     this.onPinTapped,
+    this.onDiscoverySpotTapped,
+    this.onRecommendedSpotTapped,
+    this.onViewportBoundsChanged,
   });
 
   final AppDependencies dependencies;
@@ -141,12 +148,18 @@ class FogMapView extends StatefulWidget {
 
   /// 이번 탐험에서 걸은 경로.
   final List<({double lat, double lng})> route;
+  final List<FogDiscoverySpot> discoverySpots;
+  final bool showRecommendations;
+  final List<FogRecommendedSpot> recommendedSpots;
   final FogMapController? controller;
   final FogCellGeometry? geometry;
   final FogRenderConfig config;
   final void Function(double lat, double lng)? onMapLongTapped;
   final void Function(double lat, double lng, String placeName)? onSymbolTapped;
   final void Function(String pinId)? onPinTapped;
+  final void Function(FogDiscoverySpot spot)? onDiscoverySpotTapped;
+  final void Function(FogRecommendedSpot spot)? onRecommendedSpotTapped;
+  final void Function(FogBounds bounds, double zoom)? onViewportBoundsChanged;
 
   @override
   State<FogMapView> createState() => FogMapViewState();
@@ -156,6 +169,9 @@ class FogMapView extends StatefulWidget {
 class FogMapViewState extends State<FogMapView> {
   late final FogOverlayController _overlayController;
   late final NCameraPosition _initialCameraPosition;
+
+  @visibleForTesting
+  FogOverlayController get overlayController => _overlayController;
 
   FogCellGeometry _resolveGeometry() {
     final FogCellGeometry? explicit = widget.geometry;
@@ -188,7 +204,16 @@ class FogMapViewState extends State<FogMapView> {
       statsNotifier: widget.controller?.statsNotifier,
       previewModeNotifier: widget.controller?.previewModeNotifier,
       showCellBordersNotifier: widget.controller?.showCellBordersNotifier,
+      discoverySpots: widget.discoverySpots,
+      showRecommendations: widget.showRecommendations,
+      recommendedSpots: widget.recommendedSpots,
       onPinTapped: widget.onPinTapped,
+      onDiscoverySpotTapped: (FogDiscoverySpot spot) =>
+          widget.onDiscoverySpotTapped?.call(spot),
+      onRecommendedSpotTapped: (FogRecommendedSpot spot) =>
+          widget.onRecommendedSpotTapped?.call(spot),
+      onViewportBoundsChanged: (FogBounds bounds, double zoom) =>
+          widget.onViewportBoundsChanged?.call(bounds, zoom),
     );
     widget.controller?._attach(_overlayController);
   }
@@ -222,6 +247,9 @@ class FogMapViewState extends State<FogMapView> {
       currentLng: widget.currentLng,
       pendingPoints: widget.pendingPoints,
       route: widget.route,
+      discoverySpots: widget.discoverySpots,
+      showRecommendations: widget.showRecommendations,
+      recommendedSpots: widget.recommendedSpots,
     );
   }
 
