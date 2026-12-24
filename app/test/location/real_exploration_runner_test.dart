@@ -9,7 +9,11 @@ import 'package:app/location/real_exploration_runner.dart';
 import 'package:app/location/trace_recorder.dart';
 import 'package:app/unlock/model.dart';
 import 'package:app/unlock/trace_io.dart';
+import 'package:app/unlock/unlock_engine.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../unlock/support/fake_cell_index.dart';
+import '../unlock/support/trace_builder.dart';
 
 class _FakeLocationSource implements LocationSource {
   _FakeLocationSource({this.failOnStart = false});
@@ -158,6 +162,60 @@ void main() {
         expect(sessionWithRoute.routePoints, isNotEmpty);
       },
     );
+
+    test('위치가 5초마다 와도 시간·거리·걸음 수는 걸을 때마다 늘고, 위치가 오면 엔진 값과 맞는다', () async {
+      final AppDependencies deps = AppDependencies.inMemory();
+      addTearDown(deps.dispose);
+      final _FakeLocationSource source = _FakeLocationSource();
+      addTearDown(source.dispose);
+      final RealExplorationRunner runner = RealExplorationRunner(
+        dependencies: deps,
+        locationSourceOverride: source,
+      );
+      addTearDown(runner.dispose);
+      await runner.start();
+
+      // 초속 1.4m로 3분 걷고, 1분 서 있다가 다시 걷는다
+      final List<TraceEvent> events =
+          (TraceBuilder()
+                ..walk(252)
+                ..stay(60000)
+                ..walk(126))
+              .build();
+      WalkProgress last = const WalkProgress(0, 0, 0, 0);
+      WalkProgress? lastStep;
+      int walkingSteps = 0;
+      for (final TraceEvent event in events) {
+        final bool walking = runner.motionMode == MotionMode.walking;
+        source.emit(event);
+        await Future<void>.delayed(Duration.zero);
+        final WalkProgress? now = deps.sessionRecorder.progress;
+        if (now == null) continue;
+        expect(now.meters, greaterThanOrEqualTo(last.meters));
+        expect(now.durationMs, greaterThanOrEqualTo(last.durationMs));
+        if (event is StepSample && walking && event.tMs <= 180000) {
+          // TraceBuilder는 걸음을 1초에 한 번 낸다
+          if (lastStep != null) {
+            walkingSteps++;
+            expect(now.durationMs - lastStep.durationMs, 1000);
+            expect(now.meters - lastStep.meters, closeTo(1.4, 0.05));
+            expect(now.steps, greaterThan(lastStep.steps));
+          }
+          lastStep = now;
+        }
+        last = now;
+      }
+      expect(walkingSteps, greaterThan(100));
+
+      // 어림한 값이 쌓이지 않고 엔진이 센 값으로 끝난다
+      final UnlockEngine engine = UnlockEngine(cells: FakeCellIndex());
+      final WalkProgress exact = <UnlockEvent>[
+        for (final TraceEvent event in events) ...engine.add(event),
+      ].whereType<WalkProgress>().last;
+      expect(last.meters, closeTo(exact.meters, 0.5));
+      expect(last.durationMs, exact.durationMs);
+      expect(last.steps, exact.steps);
+    });
 
     test('일시정지하면 그동안의 이동을 빼고, 다시 시작하면 누적값을 이어 간다', () async {
       final List<TraceEvent> events = decodeTrace(

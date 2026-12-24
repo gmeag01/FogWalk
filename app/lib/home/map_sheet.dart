@@ -184,6 +184,7 @@ class ExploringPanel extends StatelessWidget {
     required this.progress,
     required this.saving,
     required this.onAddPin,
+    required this.onPause,
     required this.onEnd,
     required this.onEndByAssistiveTech,
     required this.onMyLocation,
@@ -202,13 +203,14 @@ class ExploringPanel extends StatelessWidget {
   /// 기록을 저장하는 중이면 끝내기를 막고 스피너를 보여 준다.
   final bool saving;
   final VoidCallback onAddPin;
+  final VoidCallback onPause;
   final VoidCallback onEnd;
 
   /// 스크린 리더처럼 길게 누르기 어려운 방법으로 끝내기를 골랐을 때.
   final VoidCallback onEndByAssistiveTech;
   final VoidCallback onMyLocation;
 
-  /// 일시정지 중일 때만 있다. 상태 줄에 다시 시작 버튼을 보여 준다.
+  /// 일시정지 중일 때만 있다. 상태 줄과 가운데 버튼으로 다시 시작한다.
   final VoidCallback? onResume;
 
   /// 데모 재생 막대.
@@ -387,6 +389,8 @@ class ExploringPanel extends StatelessWidget {
               ),
               _HoldToEndButton(
                 saving: saving,
+                paused: onResume != null,
+                onTogglePause: onResume ?? onPause,
                 onEnd: onEnd,
                 onEndByAssistiveTech: onEndByAssistiveTech,
               ),
@@ -482,10 +486,13 @@ class _RoundAction extends StatelessWidget {
   );
 }
 
-/// 1초 동안 누르고 있어야 끝나는 버튼. 누르는 동안 바깥 링이 차오른다.
+/// 짧게 누르면 일시정지·다시 시작, 1초 동안 누르고 있으면 끝나는 버튼.
+/// 누르는 동안 바깥 링이 차오른다.
 class _HoldToEndButton extends StatefulWidget {
   const _HoldToEndButton({
     required this.saving,
+    required this.paused,
+    required this.onTogglePause,
     required this.onEnd,
     required this.onEndByAssistiveTech,
   });
@@ -493,6 +500,8 @@ class _HoldToEndButton extends StatefulWidget {
   static const double outerSize = 86;
 
   final bool saving;
+  final bool paused;
+  final VoidCallback onTogglePause;
   final VoidCallback onEnd;
   final VoidCallback onEndByAssistiveTech;
 
@@ -515,10 +524,12 @@ class _HoldToEndButtonState extends State<_HoldToEndButton>
         widget.onEnd();
       });
 
-  void _release({required bool hint}) {
-    final bool tooShort = !_hold.isCompleted;
+  void _release() {
+    final double held = _hold.value;
     _hold.reverse();
-    if (!tooShort || !hint) return;
+    if (held == 1) return;
+    // 끝내려다 일찍 뗀 것을 일시정지나 다시 시작으로 받지 않는다
+    if (held < 0.5) return widget.onTogglePause();
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(const SnackBar(content: Text('길게 누르면 탐험이 끝나요.')));
@@ -543,14 +554,20 @@ class _HoldToEndButtonState extends State<_HoldToEndButton>
     return Semantics(
       button: true,
       enabled: !saving,
-      label: saving ? '탐험 기록을 저장하는 중' : '탐험 끝내기',
-      onTap: saving ? null : widget.onEndByAssistiveTech,
+      label: saving
+          ? '탐험 기록을 저장하는 중'
+          : widget.paused
+          ? '탐험 다시 시작'
+          : '탐험 일시정지',
+      onLongPressHint: '탐험 끝내기',
+      onTap: saving ? null : widget.onTogglePause,
+      onLongPress: saving ? null : widget.onEndByAssistiveTech,
       excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTapDown: saving ? null : (_) => _hold.forward(),
-        onTapUp: saving ? null : (_) => _release(hint: true),
-        onTapCancel: saving ? null : () => _release(hint: false),
+        onTapUp: saving ? null : (_) => _release(),
+        onTapCancel: saving ? null : _hold.reverse,
         child: Column(
           children: [
             SizedBox.square(
@@ -570,6 +587,12 @@ class _HoldToEndButtonState extends State<_HoldToEndButton>
                             color: AppColors.onAccent,
                           ),
                         )
+                      : widget.paused
+                      ? const Icon(
+                          Icons.play_arrow_rounded,
+                          size: 36,
+                          color: AppColors.onAccent,
+                        )
                       : Container(
                           width: 22,
                           height: 22,
@@ -582,10 +605,17 @@ class _HoldToEndButtonState extends State<_HoldToEndButton>
               ),
             ),
             const SizedBox(height: 2),
-            Text(
-              saving ? '저장하는 중' : '길게 눌러 끝내기',
-              style: const TextStyle(color: AppColors.muted, fontSize: 12),
-            ),
+            for (final String line
+                in saving
+                    ? const <String>['저장하는 중']
+                    : <String>[
+                        widget.paused ? '눌러서 다시 시작' : '눌러서 일시정지',
+                        '길게 눌러 끝내기',
+                      ])
+              Text(
+                line,
+                style: const TextStyle(color: AppColors.muted, fontSize: 12),
+              ),
           ],
         ),
       ),
