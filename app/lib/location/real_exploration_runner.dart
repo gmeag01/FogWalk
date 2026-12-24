@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import '../app_dependencies.dart';
 import '../conquest/cell_hierarchy_resolver.dart';
@@ -63,6 +64,13 @@ final class RealExplorationRunner {
     durationMs: 0,
     steps: 0,
   );
+
+  /// 엔진이 위치를 받아 마지막으로 확정한 누적값과, 그 뒤 도보를 어림하기 시작한 시각.
+  ({double meters, int durationMs, int steps}) _confirmedWalk = _noWalk;
+  int _walkSinceMs = 0;
+
+  /// 위치가 끊기면 어림을 멈출 시간. 위치 간격(5초)의 두 배다.
+  static const int _maxEstimateMs = 10000;
   int _lastTraceMs = 0;
 
   bool get isRunning => _running;
@@ -106,6 +114,7 @@ final class RealExplorationRunner {
     _walkSteps = 0;
     _walkDurationMs = 0;
     _walkBase = _noWalk;
+    _confirmedWalk = _noWalk;
     _lastTraceMs = 0;
 
     final int nowMs = _clock().millisecondsSinceEpoch;
@@ -186,11 +195,7 @@ final class RealExplorationRunner {
       ...engine.finish(_lastTraceMs),
       ModeChanged(MotionMode.unknown, _lastTraceMs),
     ]);
-    _walkBase = (
-      meters: _walkMeters,
-      durationMs: _walkDurationMs,
-      steps: _walkSteps,
-    );
+    _rebaseWalk();
     onStateChanged?.call();
   }
 
@@ -205,6 +210,41 @@ final class RealExplorationRunner {
     onStateChanged?.call();
   }
 
+  /// 엔진이 0부터 다시 세도 지금까지 걸은 값 위에 이어지게 한다.
+  void _rebaseWalk() {
+    _walkBase = _confirmedWalk = (
+      meters: _walkMeters,
+      durationMs: _walkDurationMs,
+      steps: _walkSteps,
+    );
+  }
+
+  /// 위치는 5초에 한 번쯤 온다. 그 사이의 시간과 거리는 걸음이 올 때마다 평균 속도로 어림한다.
+  void _estimateWalk(StepSample step) {
+    final ({double meters, int durationMs, int steps}) confirmed =
+        _confirmedWalk;
+    final int elapsedMs = (step.tMs - _walkSinceMs).clamp(0, _maxEstimateMs);
+    final double metersPerMs = confirmed.durationMs == 0
+        ? 0
+        : confirmed.meters / confirmed.durationMs;
+    _showWalk(
+      confirmed.meters + metersPerMs * elapsedMs,
+      confirmed.durationMs + elapsedMs,
+      _walkSteps + step.count,
+      step.tMs,
+    );
+  }
+
+  /// 어림값이 조금 앞섰더라도 화면의 숫자가 뒤로 가지 않게 한다.
+  void _showWalk(double meters, int durationMs, int steps, int tMs) {
+    _walkMeters = math.max(_walkMeters, meters);
+    _walkDurationMs = math.max(_walkDurationMs, durationMs);
+    _walkSteps = math.max(_walkSteps, steps);
+    dependencies.sessionRecorder.onUnlockEvent(
+      WalkProgress(_walkMeters, _walkDurationMs, _walkSteps, tMs),
+    );
+  }
+
   void _handleTraceEvent(TraceEvent event) {
     final UnlockEngine? engine = _engine;
     if (_disposed || !_running || engine == null) return;
@@ -217,6 +257,9 @@ final class RealExplorationRunner {
       _lastTraceMs = event.tMs;
     }
 
+    if (event is StepSample && _motionMode == MotionMode.walking) {
+      _estimateWalk(event);
+    }
     final List<UnlockEvent> emitted = engine.add(event);
     _applyUnlockEvents(emitted);
 
@@ -246,13 +289,24 @@ final class RealExplorationRunner {
       switch (u) {
         case ModeChanged(:final mode):
           _motionMode = mode;
+          _walkSinceMs = u.tMs;
           dependencies.sessionRecorder.onUnlockEvent(u);
         case WalkProgress(:final meters, :final durationMs, :final steps):
-          _walkMeters = _walkBase.meters + meters;
-          _walkDurationMs = _walkBase.durationMs + durationMs;
-          _walkSteps = _walkBase.steps + steps;
-          dependencies.sessionRecorder.onUnlockEvent(
-            WalkProgress(_walkMeters, _walkDurationMs, _walkSteps, u.tMs),
+          // 시각이 거꾸로 가면 엔진이 스스로 초기화돼 누적값이 줄어든다
+          if (_walkBase.durationMs + durationMs < _confirmedWalk.durationMs) {
+            _rebaseWalk();
+          }
+          _confirmedWalk = (
+            meters: _walkBase.meters + meters,
+            durationMs: _walkBase.durationMs + durationMs,
+            steps: _walkBase.steps + steps,
+          );
+          _walkSinceMs = u.tMs;
+          _showWalk(
+            _confirmedWalk.meters,
+            _confirmedWalk.durationMs,
+            _confirmedWalk.steps,
+            u.tMs,
           );
         case CellPending(:final cellRes10):
           _pendingByCell[cellRes10] = _cellIndex.center(cellRes10);
