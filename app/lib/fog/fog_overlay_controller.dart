@@ -70,6 +70,7 @@ final class FogOverlayController {
   final bool _ownsShowCellBordersNotifier;
 
   NaverMapController? _mapController;
+  ({double lat, double lng, double? zoom, double? bearing})? _pendingCameraMove;
   DataSourceMode _sourceMode;
   double _currentLat;
   double _currentLng;
@@ -134,6 +135,17 @@ final class FogOverlayController {
 
     // 그림보다 먼저 넣으면, 탐험 중에 다시 연 지도에서 내 위치 점이 크기 없이 만들어진다
     _mapController = controller;
+    final ({double lat, double lng, double? zoom, double? bearing})? pending =
+        _pendingCameraMove;
+    _pendingCameraMove = null;
+    if (pending != null) {
+      await moveToLocation(
+        pending.lat,
+        pending.lng,
+        zoom: pending.zoom,
+        bearing: pending.bearing,
+      );
+    }
     _subscribeDataStreams();
     await _syncUserLocationMarker();
     await _syncRoute();
@@ -228,8 +240,13 @@ final class FogOverlayController {
     double? zoom,
     double? bearing,
   }) async {
+    if (_disposed) return;
     final NaverMapController? controller = _mapController;
-    if (_disposed || controller == null) return;
+    if (controller == null) {
+      _pendingCameraMove = (lat: lat, lng: lng, zoom: zoom, bearing: bearing);
+      return;
+    }
+    _pendingCameraMove = null;
     await controller.updateCamera(
       NCameraUpdate.withParams(
         target: NLatLng(lat, lng),
