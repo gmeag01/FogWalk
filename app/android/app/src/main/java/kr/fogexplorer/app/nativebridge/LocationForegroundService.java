@@ -397,7 +397,7 @@ public final class LocationForegroundService extends Service implements SensorEv
     }
 
     @Nullable
-    private static String mapActivityKind(int detectedType) {
+    static String mapActivityKind(int detectedType) {
         switch (detectedType) {
             case DetectedActivity.WALKING:
                 return "WALKING";
