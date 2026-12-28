@@ -107,8 +107,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       // 마지막 구간은 도보 상태이고, 방금 들어선 칸은 해금 확인을 기다린다.
-      expect(find.text('해금 확인 중 (2칸)'), findsOneWidget);
-      expect(find.text('오늘 새 칸 +13'), findsOneWidget);
+      expect(find.text('해금 확인 중 (1칸)'), findsOneWidget);
+      expect(find.text('오늘 새 칸 +14'), findsOneWidget);
 
       // 탐험 끝내기 → 세션 저장 후 요약 화면으로 이동
       await tester.holdToEnd();
@@ -246,7 +246,7 @@ void main() {
       File('assets/demo/seongsu_walk_bus_walk.jsonl').readAsStringSync(),
     ).forEach(source.emit);
     await tester.pump(const Duration(seconds: 1));
-    expect(sent.last.arguments['title'], '탐험 중 · 해금 확인 중 (2칸)');
+    expect(sent.last.arguments['title'], '탐험 중 · 해금 확인 중 (1칸)');
     expect(sent.last.arguments['text'], contains('걸음 · 새 칸 +'));
     expect(sent.last.arguments['demo'], isFalse);
 

@@ -30,17 +30,17 @@ void main() {
     expect(o.whereType<CellPassed>(), isEmpty);
   });
 
-  test('해금은 칸을 처음 채운 뒤 60초가 지나야 나온다', () {
+  test('해금은 초반 2칸 30초, 이후 도보 확정 상태에서는 15초가 지나야 나온다', () {
     final e = UnlockEngine(cells: FakeCellIndex());
     final ev = TraceBuilder().walk(150).build();
-    final early = ev.where((x) => x.tMs < 60000).expand(e.add).toList();
+    final early = ev.where((x) => x.tMs < 30000).expand(e.add).toList();
     expect(early.whereType<CellUnlocked>(), isEmpty);
   });
 
   test('보류 중에 차량 잠금이 걸리면 보류 칸은 해금되지 않고 지나친 칸이 된다', () {
     final o = run(
       (TraceBuilder()
-            ..walk(80)
+            ..walk(45)
             ..activity(ActivityKind.inVehicle)
             ..ride(500))
           .build(),
@@ -120,7 +120,7 @@ void main() {
     expect(e.debugBufferSize, lessThanOrEqualTo(2000));
   });
 
-  test('보류에 들어간 칸은 CellPending이 먼저, 60초 뒤 CellUnlocked가 나온다', () {
+  test('보류에 들어간 초반 칸은 CellPending이 먼저, 30초 뒤 CellUnlocked가 나온다', () {
     final o = run(TraceBuilder().walk(300).build());
     final c = o.whereType<CellUnlocked>().first.cellRes10;
     final iPending = o.indexWhere((x) => x is CellPending && x.cellRes10 == c);
@@ -130,14 +130,28 @@ void main() {
     expect(iPending, lessThan(iUnlocked));
     expect(
       (o[iUnlocked] as CellUnlocked).tMs - (o[iPending] as CellPending).tMs,
-      greaterThanOrEqualTo(60000),
+      greaterThanOrEqualTo(30000),
+    );
+  });
+
+  test('도보 확정 이후 3번째 칸부터는 15초 보류로 단축된다', () {
+    final o = run(TraceBuilder().walk(450).build());
+    final unlockedEvents = o.whereType<CellUnlocked>().toList();
+    expect(unlockedEvents.length, greaterThanOrEqualTo(3));
+    final thirdCell = unlockedEvents[2].cellRes10;
+    final pendingEvent = o.whereType<CellPending>().firstWhere(
+      (x) => x.cellRes10 == thirdCell,
+    );
+    expect(
+      unlockedEvents[2].tMs - pendingEvent.tMs,
+      inInclusiveRange(15000, 25000),
     );
   });
 
   test('보류 중 차량 잠금이 걸리면 보류 칸마다 PendingCleared가 나온다', () {
     final o = run(
       (TraceBuilder()
-            ..walk(80)
+            ..walk(45)
             ..activity(ActivityKind.inVehicle)
             ..ride(500))
           .build(),

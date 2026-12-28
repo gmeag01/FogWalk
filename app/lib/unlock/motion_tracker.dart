@@ -13,6 +13,8 @@ class MotionTracker {
   int _latchedAtMs = -1;
   bool _pendingVehicleActivity = false;
   bool _pendingWalkActivity = false;
+  ActivityKind? _lastActivityKind;
+  int? _zeroStepGraceStartMs;
 
   /// 현재 차량 잠금 상태인지 여부.
   bool get latched => _latched;
@@ -35,10 +37,12 @@ class MotionTracker {
 
   /// 활동 인식 이벤트를 추가한다.
   void addActivity(ActivitySample s) {
+    _lastActivityKind = s.kind;
     switch (s.kind) {
       case ActivityKind.inVehicle:
       case ActivityKind.onBicycle:
         _pendingVehicleActivity = true;
+        _zeroStepGraceStartMs = null;
       case ActivityKind.walking:
       case ActivityKind.onFoot:
         _pendingWalkActivity = true;
@@ -68,10 +72,15 @@ class MotionTracker {
 
   /// `(tMs - windowMs, tMs]` 구간의 걸음 수 합계를 반환한다.
   int stepsIn(int windowMs, int tMs) {
-    final start = tMs - windowMs;
+    return stepsBetween(tMs - windowMs, tMs);
+  }
+
+  /// `(startMs, endMs]` 구간의 걸음 수 합계를 반환한다.
+  int stepsBetween(int startMs, int endMs) {
+    if (endMs <= startMs) return 0;
     var sum = 0;
     for (final s in _steps) {
-      if (s.tMs > start && s.tMs <= tMs) {
+      if (s.tMs > startMs && s.tMs <= endMs) {
         sum += s.count;
       }
     }
@@ -154,15 +163,41 @@ class MotionTracker {
       _latchedAtMs = -1;
     }
 
-    if (_latched) return MotionMode.vehicle;
-    if (still) return MotionMode.still;
+    if (_latched) {
+      _zeroStepGraceStartMs = null;
+      return MotionMode.vehicle;
+    }
+    if (still) {
+      _zeroStepGraceStartMs = null;
+      return MotionMode.still;
+    }
 
-    if (steps30 > 0 && speed30 <= _rules.walkMaxSpeedMps) {
-      final dist30 = _pathDistanceM(fixes30);
-      final stride = dist30 / steps30;
-      if (stride >= _rules.strideMinM && stride <= _rules.strideMaxM) {
+    if (steps30 > 0) {
+      _zeroStepGraceStartMs = null;
+      if (fixes30.length >= 2 && speed30 <= _rules.walkMaxSpeedMps) {
+        final int spanStartMs = fixes30.first.tMs;
+        final int spanEndMs = fixes30.last.tMs;
+        // 분자(이동 거리)와 분모(걸음 수)를 동일한 위치 구간 시간 창으로 맞춘다.
+        final int spanSteps = stepsBetween(spanStartMs, spanEndMs);
+        if (spanSteps > 0) {
+          final distSpan = _pathDistanceM(fixes30);
+          final stride = distSpan / spanSteps;
+          if (stride >= _rules.strideMinM && stride <= _rules.strideMaxM) {
+            return MotionMode.walking;
+          }
+        }
+      }
+    } else if (_rules.zeroStepGraceMs > 0 &&
+        (_lastActivityKind == ActivityKind.walking ||
+            _lastActivityKind == ActivityKind.onFoot) &&
+        speed30 >= _rules.zeroStepMinSpeedMps &&
+        speed30 <= _rules.zeroStepMaxSpeedMps) {
+      _zeroStepGraceStartMs ??= tMs;
+      if (tMs - _zeroStepGraceStartMs! <= _rules.zeroStepGraceMs) {
         return MotionMode.walking;
       }
+    } else {
+      _zeroStepGraceStartMs = null;
     }
 
     return MotionMode.unknown;
@@ -182,5 +217,7 @@ class MotionTracker {
     _latchedAtMs = -1;
     _pendingVehicleActivity = false;
     _pendingWalkActivity = false;
+    _lastActivityKind = null;
+    _zeroStepGraceStartMs = null;
   }
 }
