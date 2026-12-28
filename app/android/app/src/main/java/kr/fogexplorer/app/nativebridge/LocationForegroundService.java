@@ -165,6 +165,36 @@ public final class LocationForegroundService extends Service implements SensorEv
         }
     }
 
+    /** 장기 차량 이동(20~30분) 시 탐험 끝내기 유도 알림을 띄운다. */
+    public static void showVehicleStopPrompt(@NonNull Context context) {
+        Context app = context.getApplicationContext();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
+        Intent open = new Intent(app, MainActivity.class);
+        open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent contentIntent = PendingIntent.getActivity(
+                app,
+                4201,
+                open,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(app, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_menu_compass)
+                .setContentTitle("차량 이동이 이어지고 있어요")
+                .setContentText("탐험을 깜빡하셨나요? 탐험을 끝내고 기록을 저장할 수 있어요.")
+                .setContentIntent(contentIntent)
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT);
+        NotificationManager nm =
+                (NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm != null) {
+            nm.notify(NOTIFICATION_ID + 1, builder.build());
+        }
+    }
+
     public static boolean isRunning() {
         return RUNNING.get();
     }

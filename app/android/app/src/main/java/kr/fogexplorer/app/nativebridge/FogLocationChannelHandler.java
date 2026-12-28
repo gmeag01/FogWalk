@@ -157,6 +157,10 @@ public final class FogLocationChannelHandler
             case "clear":
                 handleStopTracking(result);
                 break;
+            case "vehiclePrompt":
+                LocationForegroundService.showVehicleStopPrompt(appContext);
+                result.success(null);
+                break;
             default:
                 result.notImplemented();
                 break;

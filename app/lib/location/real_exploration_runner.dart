@@ -24,8 +24,14 @@ final class RealExplorationRunner {
     this.onStateChanged,
     this.onLocationUpdated,
     this.onCellsChanged,
+    this.onAutoStopped,
+    this.onVehicleStopPrompt,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
+
+  static const Duration stillAutoPauseDuration = Duration(minutes: 30);
+  static const Duration pausedAutoStopDuration = Duration(hours: 1);
+  static const Duration vehicleStopPromptDuration = Duration(minutes: 25);
 
   final AppDependencies dependencies;
   final LocationSource? locationSourceOverride;
@@ -33,6 +39,8 @@ final class RealExplorationRunner {
   final void Function()? onStateChanged;
   final void Function(LocationSample sample)? onLocationUpdated;
   final void Function()? onCellsChanged;
+  final void Function(String? sessionId)? onAutoStopped;
+  final void Function()? onVehicleStopPrompt;
   final DateTime Function() _clock;
 
   late final CellIndex _cellIndex = _resolveCellIndex();
@@ -73,8 +81,16 @@ final class RealExplorationRunner {
   static const int _maxEstimateMs = 10000;
   int _lastTraceMs = 0;
 
+  Timer? _safeguardTimer;
+  DateTime? _stillSince;
+  bool _autoPaused = false;
+  DateTime? _autoPausedAt;
+  DateTime? _vehicleSince;
+  bool _vehiclePromptSent = false;
+
   bool get isRunning => _running;
   bool get isPaused => _running && _paused;
+  bool get isAutoPaused => isPaused && _autoPaused;
   MotionMode get motionMode => _motionMode;
   LocationSample? get latestLocation => _latestLocation;
   ({double lat, double lng})? get currentLocation {
@@ -116,6 +132,12 @@ final class RealExplorationRunner {
     _walkBase = _noWalk;
     _confirmedWalk = _noWalk;
     _lastTraceMs = 0;
+    _stillSince = null;
+    _autoPaused = false;
+    _autoPausedAt = null;
+    _vehicleSince = null;
+    _vehiclePromptSent = false;
+    _stopSafeguardTimer();
 
     final int nowMs = _clock().millisecondsSinceEpoch;
     dependencies.sessionRecorder.start(
@@ -170,7 +192,58 @@ final class RealExplorationRunner {
       return;
     }
 
+    _startSafeguardTimer();
     onStateChanged?.call();
+  }
+
+  void _startSafeguardTimer() {
+    _stopSafeguardTimer();
+    _safeguardTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      unawaited(checkSafeguards());
+    });
+  }
+
+  void _stopSafeguardTimer() {
+    _safeguardTimer?.cancel();
+    _safeguardTimer = null;
+  }
+
+  /// `탐험 OFF` 미실행 안전장치를 점검한다.
+  ///
+  /// - `still` 30분 지속 -> 자동 `pause()`
+  /// - 자동 `pause()` 후 1시간 추가 무응답 -> 자동 저장·종료(`stopAndFinish`)
+  /// - `vehicle` 25분 지속 -> 탐험 끝내기 유도 알림 콜백(`onVehicleStopPrompt`)
+  Future<void> checkSafeguards() async {
+    if (_disposed || !_running || _finishing) return;
+    final DateTime now = _clock();
+
+    if (_paused) {
+      final DateTime? pausedAt = _autoPausedAt;
+      if (_autoPaused &&
+          pausedAt != null &&
+          now.difference(pausedAt) >= pausedAutoStopDuration) {
+        final String? sessionId = await stopAndFinish(saveSession: true);
+        onAutoStopped?.call(sessionId);
+      }
+      return;
+    }
+
+    final DateTime? stillSince = _stillSince;
+    if (_motionMode == MotionMode.still &&
+        stillSince != null &&
+        now.difference(stillSince) >= stillAutoPauseDuration) {
+      _pauseInternal(auto: true);
+      return;
+    }
+
+    final DateTime? vehicleSince = _vehicleSince;
+    if (_motionMode == MotionMode.vehicle &&
+        !_vehiclePromptSent &&
+        vehicleSince != null &&
+        now.difference(vehicleSince) >= vehicleStopPromptDuration) {
+      _vehiclePromptSent = true;
+      onVehicleStopPrompt?.call();
+    }
   }
 
   Future<UnlockEngine> _createEngine() async {
@@ -186,10 +259,16 @@ final class RealExplorationRunner {
   }
 
   /// 기록을 잠시 멈춘다. 여기까지 걸은 칸은 탐험을 끝낼 때처럼 확정한다.
-  void pause() {
+  void pause() => _pauseInternal(auto: false);
+
+  void _pauseInternal({required bool auto}) {
     final UnlockEngine? engine = _engine;
     if (!_running || _paused || engine == null) return;
     _paused = true;
+    _autoPaused = auto;
+    _autoPausedAt = auto ? _clock() : null;
+    _stillSince = null;
+    _vehicleSince = null;
     _engine = null;
     _applyUnlockEvents(<UnlockEvent>[
       ...engine.finish(_lastTraceMs),
@@ -206,6 +285,11 @@ final class RealExplorationRunner {
     final UnlockEngine engine = await _createEngine();
     if (_disposed || !isPaused) return;
     _paused = false;
+    _autoPaused = false;
+    _autoPausedAt = null;
+    _stillSince = null;
+    _vehicleSince = null;
+    _vehiclePromptSent = false;
     _engine = engine;
     onStateChanged?.call();
   }
@@ -290,6 +374,17 @@ final class RealExplorationRunner {
         case ModeChanged(:final mode):
           _motionMode = mode;
           _walkSinceMs = u.tMs;
+          if (mode == MotionMode.still) {
+            _stillSince ??= _clock();
+          } else {
+            _stillSince = null;
+          }
+          if (mode == MotionMode.vehicle) {
+            _vehicleSince ??= _clock();
+          } else {
+            _vehicleSince = null;
+            _vehiclePromptSent = false;
+          }
           dependencies.sessionRecorder.onUnlockEvent(u);
         case WalkProgress(:final meters, :final durationMs, :final steps):
           // 시각이 거꾸로 가면 엔진이 스스로 초기화돼 누적값이 줄어든다
@@ -363,6 +458,11 @@ final class RealExplorationRunner {
     if (!_running && _engine == null) return null;
     _finishing = true;
     _running = false;
+    _autoPaused = false;
+    _autoPausedAt = null;
+    _stillSince = null;
+    _vehicleSince = null;
+    _stopSafeguardTimer();
 
     try {
       final StreamSubscription<TraceEvent>? sub = _eventSub;
@@ -409,6 +509,7 @@ final class RealExplorationRunner {
     if (_disposed) return;
     _disposed = true;
     _running = false;
+    _stopSafeguardTimer();
     await _eventSub?.cancel();
     _eventSub = null;
     try {
