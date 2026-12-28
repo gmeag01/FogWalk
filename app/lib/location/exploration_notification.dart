@@ -63,6 +63,11 @@ class ExplorationNotification {
     );
   }
 
+  /// 장기 차량 이동 시 탐험 끝내기 유도 알림을 띄운다.
+  void showVehicleStopPrompt() {
+    unawaited(_invoke('vehiclePrompt'));
+  }
+
   /// 탐험이 끝나면 알림을 지운다.
   void clear() {
     _throttle?.cancel();

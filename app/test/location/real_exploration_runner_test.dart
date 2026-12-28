@@ -346,5 +346,153 @@ void main() {
       expect(runner.isRunning, isFalse);
       expect(deps.sessionRecorder.isRecording, isFalse);
     });
+
+    test('still 30분 지속 시 자동 pause, 이후 1시간 추가 무응답 시 자동 저장·종료된다', () async {
+      final AppDependencies deps = AppDependencies.inMemory();
+      addTearDown(deps.dispose);
+      final _FakeLocationSource source = _FakeLocationSource();
+      addTearDown(source.dispose);
+
+      DateTime now = DateTime.fromMillisecondsSinceEpoch(1767000000000);
+      String? autoStoppedSessionId;
+      final RealExplorationRunner runner = RealExplorationRunner(
+        dependencies: deps,
+        locationSourceOverride: source,
+        clock: () => now,
+        onAutoStopped: (String? id) => autoStoppedSessionId = id,
+      );
+      addTearDown(runner.dispose);
+
+      await runner.start();
+      // stillWindowMs(60초) 이상 같은 위치에 머물러 MotionMode.still 진입 유도
+      for (int i = 0; i <= 15; i++) {
+        source.emit(
+          LocationSample(
+            tMs: i * 5000,
+            lat: 37.5446,
+            lng: 127.0557,
+            accuracyM: 6.0,
+          ),
+        );
+      }
+      await Future<void>.delayed(Duration.zero);
+      expect(runner.motionMode, MotionMode.still);
+
+      // 29분 경과 -> 아직 일시정지 아님
+      now = now.add(const Duration(minutes: 29));
+      await runner.checkSafeguards();
+      expect(runner.isPaused, isFalse);
+
+      // 30분 경과 -> 자동 pause
+      now = now.add(const Duration(minutes: 1));
+      await runner.checkSafeguards();
+      expect(runner.isPaused, isTrue);
+      expect(runner.isAutoPaused, isTrue);
+      expect(runner.isRunning, isTrue);
+
+      // 추가 59분 경과 -> 아직 자동 종료 아님
+      now = now.add(const Duration(minutes: 59));
+      await runner.checkSafeguards();
+      expect(runner.isRunning, isTrue);
+      expect(autoStoppedSessionId, isNull);
+
+      // 추가 1시간(총 90분) 경과 -> 자동 저장·종료
+      now = now.add(const Duration(minutes: 1));
+      await runner.checkSafeguards();
+      expect(runner.isRunning, isFalse);
+      expect(autoStoppedSessionId, isNotNull);
+
+      final saved = await deps.sessionRepository.getSessionWithRoute(
+        autoStoppedSessionId!,
+      );
+      expect(saved, isNotNull);
+    });
+
+    test('자동 pause 후 1시간 이내에 resume하면 자동 종료되지 않는다', () async {
+      final AppDependencies deps = AppDependencies.inMemory();
+      addTearDown(deps.dispose);
+      final _FakeLocationSource source = _FakeLocationSource();
+      addTearDown(source.dispose);
+
+      DateTime now = DateTime.fromMillisecondsSinceEpoch(1767000000000);
+      String? autoStoppedSessionId;
+      final RealExplorationRunner runner = RealExplorationRunner(
+        dependencies: deps,
+        locationSourceOverride: source,
+        clock: () => now,
+        onAutoStopped: (String? id) => autoStoppedSessionId = id,
+      );
+      addTearDown(runner.dispose);
+
+      await runner.start();
+      for (int i = 0; i <= 15; i++) {
+        source.emit(
+          LocationSample(
+            tMs: i * 5000,
+            lat: 37.5446,
+            lng: 127.0557,
+            accuracyM: 6.0,
+          ),
+        );
+      }
+      await Future<void>.delayed(Duration.zero);
+
+      now = now.add(const Duration(minutes: 30));
+      await runner.checkSafeguards();
+      expect(runner.isAutoPaused, isTrue);
+
+      // 40분 뒤 사용자가 다시 시작
+      now = now.add(const Duration(minutes: 40));
+      await runner.resume();
+      expect(runner.isPaused, isFalse);
+      expect(runner.isAutoPaused, isFalse);
+
+      // 이후 30분 더 지나도(최초 자동 pause 기준 70분) 자동 종료되지 않음
+      now = now.add(const Duration(minutes: 30));
+      await runner.checkSafeguards();
+      expect(runner.isRunning, isTrue);
+      expect(autoStoppedSessionId, isNull);
+
+      await runner.stopAndFinish(saveSession: false);
+    });
+
+    test('vehicle 25분 지속 시 탐험 끝내기 유도 알림 콜백을 1회만 호출한다', () async {
+      final AppDependencies deps = AppDependencies.inMemory();
+      addTearDown(deps.dispose);
+      final _FakeLocationSource source = _FakeLocationSource();
+      addTearDown(source.dispose);
+
+      DateTime now = DateTime.fromMillisecondsSinceEpoch(1767000000000);
+      int promptCount = 0;
+      final RealExplorationRunner runner = RealExplorationRunner(
+        dependencies: deps,
+        locationSourceOverride: source,
+        clock: () => now,
+        onVehicleStopPrompt: () => promptCount++,
+      );
+      addTearDown(runner.dispose);
+
+      await runner.start();
+      source.emit(
+        const ActivitySample(tMs: 1000, kind: ActivityKind.inVehicle),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(runner.motionMode, MotionMode.vehicle);
+
+      now = now.add(const Duration(minutes: 24));
+      await runner.checkSafeguards();
+      expect(promptCount, 0);
+
+      now = now.add(const Duration(minutes: 1));
+      await runner.checkSafeguards();
+      expect(promptCount, 1);
+
+      // 동일 차량 구간에서 중복 발송되지 않아야 한다.
+      now = now.add(const Duration(minutes: 10));
+      await runner.checkSafeguards();
+      expect(promptCount, 1);
+
+      await runner.stopAndFinish(saveSession: false);
+    });
   });
 }

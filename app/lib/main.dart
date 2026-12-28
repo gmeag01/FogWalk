@@ -541,6 +541,13 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
           unawaited(_refreshConquestHud());
         }
       },
+      onVehicleStopPrompt: () {
+        if (!mounted) return;
+        _notification.showVehicleStopPrompt();
+      },
+      onAutoStopped: (String? sessionId) {
+        unawaited(_handleAutoStopped(sessionId));
+      },
     );
 
     _realRunner = runner;
@@ -605,6 +612,23 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
     if (runner != null) {
       await runner.dispose();
     }
+  }
+
+  Future<void> _handleAutoStopped(String? sessionId) async {
+    await _disposeRealRunner();
+    _notification.clear();
+    if (!mounted) return;
+    setState(() {
+      _isExploring = false;
+      _sessionNewCells = 0;
+    });
+    await _refreshConquestHud();
+    _fogMapController.refreshFog(immediate: true);
+    if (sessionId != null) {
+      unawaited(widget.dependencies.backupService.autoBackup());
+    }
+    if (!mounted || sessionId == null || !_hasActivity) return;
+    await _openSessionSummary(sessionId);
   }
 
   /// [bearing]을 주면 지도 방향도 함께 바꾼다(0이면 북쪽이 위).
