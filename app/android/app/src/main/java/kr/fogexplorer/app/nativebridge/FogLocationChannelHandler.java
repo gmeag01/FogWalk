@@ -43,6 +43,8 @@ public final class FogLocationChannelHandler
     public static final String TRACE_EVENT_CHANNEL = "fog/trace";
     public static final String LOCATION_METHOD_CHANNEL = "fog/location";
     public static final String NOTIFICATION_METHOD_CHANNEL = "fog/notification";
+    public static final String PASSIVE_METHOD_CHANNEL = "fog/passive";
+    public static final String PASSIVE_EVENT_CHANNEL = "fog/passive_events";
 
     private static final long DEFAULT_CURRENT_LOCATION_TIMEOUT_MS = 15_000L;
 
@@ -50,11 +52,15 @@ public final class FogLocationChannelHandler
     private final MethodChannel methodChannel;
     private final EventChannel eventChannel;
     private final MethodChannel notificationChannel;
+    private final MethodChannel passiveChannel;
+    private final EventChannel passiveEventChannel;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final FusedLocationProviderClient fusedLocationClient;
 
     @Nullable
     private volatile EventChannel.EventSink eventSink;
+    @Nullable
+    private volatile EventChannel.EventSink passiveEventSink;
 
     public FogLocationChannelHandler(
             @NonNull Context context,
@@ -72,19 +78,40 @@ public final class FogLocationChannelHandler
         this.notificationChannel = new MethodChannel(messenger, NOTIFICATION_METHOD_CHANNEL);
         this.notificationChannel.setMethodCallHandler(this::onNotificationMethodCall);
 
+        this.passiveChannel = new MethodChannel(messenger, PASSIVE_METHOD_CHANNEL);
+        this.passiveChannel.setMethodCallHandler(this::onPassiveMethodCall);
+
+        this.passiveEventChannel = new EventChannel(messenger, PASSIVE_EVENT_CHANNEL);
+        this.passiveEventChannel.setStreamHandler(new EventChannel.StreamHandler() {
+            @Override
+            public void onListen(@Nullable Object arguments, @NonNull EventChannel.EventSink events) {
+                passiveEventSink = events;
+            }
+
+            @Override
+            public void onCancel(@Nullable Object arguments) {
+                passiveEventSink = null;
+            }
+        });
+
         LocationForegroundService.setTraceListener(this::emitTraceLineOnMainThread);
         LocationForegroundService.setActionListener(
                 action -> notificationChannel.invokeMethod(action, null)
         );
+        PassiveLocationMonitor.setEventListener(this::emitPassiveEventOnMainThread);
     }
 
     public void dispose() {
         LocationForegroundService.setTraceListener(null);
         LocationForegroundService.setActionListener(null);
+        PassiveLocationMonitor.setEventListener(null);
         notificationChannel.setMethodCallHandler(null);
+        passiveChannel.setMethodCallHandler(null);
+        passiveEventChannel.setStreamHandler(null);
         methodChannel.setMethodCallHandler(null);
         eventChannel.setStreamHandler(null);
         eventSink = null;
+        passiveEventSink = null;
     }
 
     @Override
@@ -100,6 +127,15 @@ public final class FogLocationChannelHandler
     private void emitTraceLineOnMainThread(@NonNull String jsonLine) {
         mainHandler.post(() -> {
             EventChannel.EventSink sink = eventSink;
+            if (sink != null) {
+                sink.success(jsonLine);
+            }
+        });
+    }
+
+    private void emitPassiveEventOnMainThread(@NonNull String jsonLine) {
+        mainHandler.post(() -> {
+            EventChannel.EventSink sink = passiveEventSink;
             if (sink != null) {
                 sink.success(jsonLine);
             }
@@ -156,6 +192,57 @@ public final class FogLocationChannelHandler
                 break;
             case "clear":
                 handleStopTracking(result);
+                break;
+            default:
+                result.notImplemented();
+                break;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private void onPassiveMethodCall(
+            @NonNull MethodCall call,
+            @NonNull MethodChannel.Result result
+    ) {
+        switch (call.method) {
+            case "startPassiveMonitoring":
+                result.success(PassiveLocationMonitor.start(appContext));
+                break;
+            case "stopPassiveMonitoring":
+                PassiveLocationMonitor.stop(appContext);
+                result.success(true);
+                break;
+            case "isPassiveMonitoring":
+                result.success(PassiveLocationMonitor.isEnabled(appContext));
+                break;
+            case "notifyDiscovery":
+                String spotId = call.argument("id");
+                String dongName = call.argument("dongName");
+                String title = call.argument("title");
+                if (spotId != null && dongName != null) {
+                    PassiveLocationMonitor.notifyDiscovery(appContext, spotId, dongName, title);
+                }
+                result.success(null);
+                break;
+            case "notifyWalkPrompt":
+                PassiveLocationMonitor.notifyWalkPrompt(appContext, call.argument("dongName"));
+                result.success(null);
+                break;
+            case "drainPendingSpots":
+                result.success(PassiveLocationMonitor.drainPendingSpots(appContext));
+                break;
+            case "syncKnownVisitedDongs":
+                Object dongsObj = call.argument("dongNames");
+                if (dongsObj instanceof java.util.List<?>) {
+                    java.util.List<String> names = new java.util.ArrayList<>();
+                    for (Object item : (java.util.List<?>) dongsObj) {
+                        if (item instanceof String) {
+                            names.add((String) item);
+                        }
+                    }
+                    PassiveLocationMonitor.syncKnownVisitedDongs(appContext, names);
+                }
+                result.success(null);
                 break;
             default:
                 result.notImplemented();

@@ -19,6 +19,7 @@ import 'location/demo_exploration_runner.dart';
 import 'location/exploration_notification.dart';
 import 'location/fog_location_channel.dart';
 import 'location/location_source.dart';
+import 'location/passive_exploration_monitor.dart';
 import 'location/real_exploration_runner.dart';
 import 'account/widgets/confirm_sheet.dart';
 import 'onboarding/onboarding_models.dart';
@@ -153,6 +154,13 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
 
   DemoExplorationRunner? _demoRunner;
   RealExplorationRunner? _realRunner;
+  late final PassiveExplorationMonitor _passiveMonitor =
+      PassiveExplorationMonitor(
+        dependencies: widget.dependencies,
+        onSpotsChanged: () {
+          if (mounted) setState(() {});
+        },
+      );
   bool _followDemoCamera = true;
   bool _followRealCamera = true;
   DateTime? _lastCameraMoveAt;
@@ -311,6 +319,7 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
     if (real != null) {
       unawaited(real.dispose());
     }
+    unawaited(_passiveMonitor.dispose());
     _fogMapController.dispose();
     super.dispose();
   }
@@ -329,6 +338,25 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
     await _refreshConquestHud();
     if (_sourceMode == DataSourceMode.real) {
       unawaited(_syncInitialRealLocationIfGranted());
+      unawaited(_syncPassiveMonitoringState());
+    }
+  }
+
+  Future<void> _syncPassiveMonitoringState() async {
+    if (!mounted || _sourceMode != DataSourceMode.real || _isExploring) {
+      await _passiveMonitor.stop();
+      return;
+    }
+    final PermissionGrantState locationState = await widget
+        .dependencies
+        .onboardingService
+        .permissionBridge
+        .checkPermission(AppPermissionKind.preciseLocation);
+    if (locationState.isGranted &&
+        mounted &&
+        _sourceMode == DataSourceMode.real &&
+        !_isExploring) {
+      await _passiveMonitor.start();
     }
   }
 
@@ -453,6 +481,7 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
   /// - `REAL` 모드: `ONB-2` 권한 순차 요청 후 `#map` 진입
   Future<void> _startExploration() async {
     if (_sourceMode == DataSourceMode.demo) {
+      unawaited(_passiveMonitor.stop());
       await _startDemoExploration();
       return;
     }
@@ -497,6 +526,7 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
     }
 
     if (!mounted) return;
+    unawaited(_passiveMonitor.stop());
     await _startRealExploration();
   }
 
@@ -897,6 +927,7 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
     });
     await _refreshConquestHud();
     _fogMapController.refreshFog(immediate: true);
+    unawaited(_syncPassiveMonitoringState());
     if (!mounted || savedId == null) return;
     // 요약 화면을 닫을 때까지 저장 중으로 남지 않게 기다리지 않는다
     unawaited(_openSessionSummary(savedId));
@@ -1250,6 +1281,9 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
               route: _isExploring
                   ? widget.dependencies.sessionRecorder.route
                   : const <LatLng>[],
+              discoverySpots: _sourceMode == DataSourceMode.real
+                  ? _passiveMonitor.spots
+                  : const <FogDiscoverySpot>[],
               controller: _fogMapController,
               onMapLongTapped: (double lat, double lng) => _openPinEditor(
                 method: PinPickMethod.longPress,
