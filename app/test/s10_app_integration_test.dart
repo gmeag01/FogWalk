@@ -164,6 +164,15 @@ void main() {
     expect(find.text('일시정지'), findsOneWidget);
     expect(find.text('눌러서 다시 시작'), findsOneWidget);
 
+    // 0.2초를 넘긴 중간 홀드(0.3초)는 다시 시작으로 처리하지 않고 안내만 띄운다
+    await tester.holdToEnd(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.text('길게 누르면 탐험이 끝나요.'), findsOneWidget);
+    expect(find.text('일시정지'), findsOneWidget);
+    ScaffoldMessenger.of(tester.element(find.text('일시정지')))
+        .removeCurrentSnackBar();
+    await tester.pumpAndSettle();
+
     // 끝내려다 일찍 떼면 안내만 하고 멈춘 채로 둔다
     await tester.holdToEnd(const Duration(milliseconds: 700));
     await tester.pumpAndSettle();
@@ -186,6 +195,83 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('공유 카드 만들기'), findsOneWidget);
     expect(source.isRunning, isFalse);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(Duration.zero);
+    await deps.dispose();
+  });
+
+  testWidgets('탐험 중 하단 시트를 접고 펼칠 수 있고 다이어리·지역 정복률로 바로 이동한다', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final AppDependencies deps = AppDependencies.inMemory(
+      permissionBridge: FakePermissionBridge(
+        initialStates: <AppPermissionKind, PermissionGrantState>{
+          for (final AppPermissionKind kind in AppPermissionKind.values)
+            kind: PermissionGrantState.granted,
+        },
+        ignoringBatteryOptimizations: true,
+        manufacturer: 'google',
+      ),
+    );
+    final _TestRealLocationSource source = _TestRealLocationSource();
+    addTearDown(source.dispose);
+
+    await tester.pumpWidget(
+      FogExplorerApp(
+        dependencies: deps,
+        realLocationSourceFactory: () => source,
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.tap(find.text('탐험 시작'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    // 탐험 중에도 다이어리·지역 정복률·설정 바로가기가 보인다
+    expect(find.text('다이어리'), findsOneWidget);
+    expect(find.text('지역 정복률'), findsOneWidget);
+    expect(find.text('설정'), findsOneWidget);
+
+    // 핸들 탭으로 접기 → 미니 바로 전환
+    await tester.tap(find.bySemanticsLabel('탐험 패널 접기'));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('탐험 패널 펼치기'), findsOneWidget);
+    expect(find.text('길게 눌러 끝내기'), findsNothing);
+    expect(find.byTooltip('핀 남기기'), findsOneWidget);
+    expect(find.byTooltip('탐험 일시정지'), findsOneWidget);
+
+    // 미니 바 위로 스와이프해 다시 펼치기
+    await tester.drag(
+      find.bySemanticsLabel('탐험 패널 펼치기'),
+      const Offset(0, -100),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('길게 눌러 끝내기'), findsOneWidget);
+
+    // 아래로 스와이프해 다시 접기
+    await tester.drag(find.bySemanticsLabel('탐험 패널 접기'), const Offset(0, 100));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('탐험 패널 펼치기'), findsOneWidget);
+
+    // 다시 펼친 뒤 다이어리와 지역 정복률 화면에 진입할 수 있다
+    await tester.tap(find.bySemanticsLabel('탐험 패널 펼치기'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('다이어리'));
+    await tester.pumpAndSettle();
+    expect(find.text('아직 탐험 기록이 없어요.'), findsOneWidget);
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('지역 정복률'));
+    await tester.pumpAndSettle();
+    expect(find.text('지역 정복률'), findsWidgets);
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);

@@ -138,7 +138,8 @@ final class FogOverlayController {
 
   List<({double lat, double lng})> _route =
       const <({double lat, double lng})>[];
-  NPathOverlay? _routeOverlay;
+  List<List<({double lat, double lng})>>? _routeSegments;
+  final List<NPathOverlay> _routeOverlays = <NPathOverlay>[];
   final FogRegionGeometryCache _regionCache = FogRegionGeometryCache();
 
   Set<int> _unlockedHexCache = const <int>{};
@@ -239,6 +240,7 @@ final class FogOverlayController {
     required double currentLng,
     required Set<({double lat, double lng})> pendingPoints,
     required List<({double lat, double lng})> route,
+    List<List<({double lat, double lng})>>? routeSegments,
     List<FogDiscoverySpot>? discoverySpots,
     bool? showRecommendations,
     List<FogRecommendedSpot>? recommendedSpots,
@@ -262,8 +264,11 @@ final class FogOverlayController {
     _currentLat = currentLat;
     _currentLng = currentLng;
     _pendingPoints = pendingPoints;
-    final bool routeChanged = _route.length != route.length;
+    final bool routeChanged =
+        _routeSignature(_route, _routeSegments) !=
+        _routeSignature(route, routeSegments);
     _route = route;
+    _routeSegments = routeSegments;
     if (discoveryChanged) {
       _discoverySpots = List<FogDiscoverySpot>.unmodifiable(discoverySpots);
     }
@@ -1087,35 +1092,62 @@ final class FogOverlayController {
     _headingFrom = (lat: _currentLat, lng: _currentLng);
   }
 
-  /// 이번 탐험에서 걸은 경로를 선으로 그린다. 탐험이 끝나면 지운다.
+  /// 이번 탐험에서 걸은 경로를 구간별 선으로 그린다. 탐험이 끝나면 지운다.
   Future<void> _syncRoute() async {
     final NaverMapController? controller = _mapController;
     if (_disposed || controller == null) return;
 
-    final NPathOverlay? existing = _routeOverlay;
-    if (_route.length < 2) {
-      _routeOverlay = null;
-      if (existing != null) await controller.deleteOverlay(existing.info);
-      return;
-    }
-    // shortcut: 점이 늘 때마다 경로 전체를 다시 보낸다. 몇 시간 걸어 느려지면 단순화해서 보낸다
-    final List<NLatLng> coords = <NLatLng>[
-      for (final ({double lat, double lng}) p in _route) NLatLng(p.lat, p.lng),
+    final List<List<({double lat, double lng})>> rawSegments =
+        _routeSegments ?? <List<({double lat, double lng})>>[_route];
+    final List<List<NLatLng>> drawable = <List<NLatLng>>[
+      for (final List<({double lat, double lng})> segment in rawSegments)
+        if (segment.length >= 2)
+          <NLatLng>[
+            for (final ({double lat, double lng}) p in segment)
+              NLatLng(p.lat, p.lng),
+          ],
     ];
-    if (existing != null) {
-      existing.setCoords(coords);
-      return;
+
+    final Set<NAddableOverlay> toAdd = <NAddableOverlay>{};
+    for (int i = 0; i < drawable.length; i++) {
+      final List<NLatLng> coords = drawable[i];
+      if (i < _routeOverlays.length) {
+        _routeOverlays[i].setCoords(coords);
+      } else {
+        final NPathOverlay path = NPathOverlay(
+          id: 'fog_session_route_$i',
+          coords: coords,
+          width: 5,
+          color: AppColors.lime,
+          outlineColor: AppColors.onAccent,
+          outlineWidth: 2,
+        )..setGlobalZIndex(_config.routeGlobalZIndex);
+        _routeOverlays.add(path);
+        toAdd.add(path);
+      }
     }
-    final NPathOverlay path = NPathOverlay(
-      id: 'fog_session_route',
-      coords: coords,
-      width: 5,
-      color: AppColors.lime,
-      outlineColor: AppColors.onAccent,
-      outlineWidth: 2,
-    )..setGlobalZIndex(_config.routeGlobalZIndex);
-    _routeOverlay = path;
-    await controller.addOverlay(path);
+    if (toAdd.isNotEmpty) {
+      await controller.addOverlayAll(toAdd);
+    }
+    while (_routeOverlays.length > drawable.length) {
+      final NPathOverlay stale = _routeOverlays.removeLast();
+      await controller.deleteOverlay(stale.info);
+    }
+  }
+
+  static (int, int, ({double lat, double lng})?) _routeSignature(
+    List<({double lat, double lng})> route,
+    List<List<({double lat, double lng})>>? routeSegments,
+  ) {
+    final List<List<({double lat, double lng})>> segments =
+        routeSegments ?? <List<({double lat, double lng})>>[route];
+    int total = 0;
+    ({double lat, double lng})? last;
+    for (final List<({double lat, double lng})> seg in segments) {
+      total += seg.length;
+      if (seg.isNotEmpty) last = seg.last;
+    }
+    return (segments.length, total, last);
   }
 
   Future<void> _syncPinMarkers(List<Pin> pins) async {

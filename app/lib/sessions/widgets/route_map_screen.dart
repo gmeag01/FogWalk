@@ -36,6 +36,7 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
     final List<NLatLng> line = <NLatLng>[
       for (final LatLng p in widget.route) NLatLng(p.lat, p.lng),
     ];
+    final List<List<LatLng>> segments = splitRouteSegments(widget.route);
     try {
       final Set<NAddableOverlay> overlays = <NAddableOverlay>{
         for (final (int i, List<FogGeoPoint> ring) in cellRings(
@@ -50,15 +51,18 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
             outlineColor: RouteMapColors.outline,
             outlineWidth: 1,
           ),
-        if (line.length > 1)
-          NPathOverlay(
-            id: 'route',
-            coords: line,
-            width: 6,
-            color: RouteMapColors.route,
-            outlineColor: RouteMapColors.outline,
-            outlineWidth: 2,
-          ),
+        for (final (int i, List<LatLng> segment) in segments.indexed)
+          if (segment.length > 1)
+            NPathOverlay(
+              id: 'route_$i',
+              coords: <NLatLng>[
+                for (final LatLng p in segment) NLatLng(p.lat, p.lng),
+              ],
+              width: 6,
+              color: RouteMapColors.route,
+              outlineColor: RouteMapColors.outline,
+              outlineWidth: 2,
+            ),
         if (line.isNotEmpty) ...<NAddableOverlay>[
           await _endMarker(
             'start',

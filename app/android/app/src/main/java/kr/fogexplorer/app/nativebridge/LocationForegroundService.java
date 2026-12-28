@@ -51,7 +51,7 @@ import kr.fogexplorer.app.MainActivity;
  * 포그라운드 위치·걸음 센서 서비스.
  *
  * 설계 5-4 및 로드맵 5-1 규약에 따라:
- * - PRIORITY_HIGH_ACCURACY, 5초 간격, 최소 2초, 최소 이동 5m
+ * - PRIORITY_HIGH_ACCURACY, 2초 간격, 최소 1초, 최소 이동 2m
  * - TYPE_STEP_DETECTOR 걸음 이벤트
  * - elapsedRealtimeNanos 기준 밀리초(t)를 JSONL 한 줄로 전달
  *
@@ -63,9 +63,9 @@ public final class LocationForegroundService extends Service implements SensorEv
     private static final String CHANNEL_ID = "fog_exploration_tracking";
     private static final int NOTIFICATION_ID = 4101;
 
-    private static final long LOCATION_INTERVAL_MS = 5000L;
-    private static final long MIN_LOCATION_INTERVAL_MS = 2000L;
-    private static final float MIN_UPDATE_DISTANCE_M = 5.0f;
+    private static final long LOCATION_INTERVAL_MS = 2000L;
+    private static final long MIN_LOCATION_INTERVAL_MS = 1000L;
+    private static final float MIN_UPDATE_DISTANCE_M = 2.0f;
     private static final long ACTIVITY_DETECTION_INTERVAL_MS = 10000L;
     private static final String ACTION_ACTIVITY_UPDATE =
             "kr.fogexplorer.app.action.ACTIVITY_UPDATE";

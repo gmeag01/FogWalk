@@ -88,6 +88,11 @@ final class RealExplorationRunner {
   DateTime? _vehicleSince;
   bool _vehiclePromptSent = false;
 
+  Timer? _uiTimer;
+  int _elapsedActiveMs = 0;
+  DateTime? _activeSegmentStart;
+  int _rawSteps = 0;
+
   bool get isRunning => _running;
   bool get isPaused => _running && _paused;
   bool get isAutoPaused => isPaused && _autoPaused;
@@ -106,6 +111,50 @@ final class RealExplorationRunner {
   double get walkMeters => _walkMeters;
   int get walkSteps => _walkSteps;
   int get walkDurationMs => _walkDurationMs;
+
+  /// 일시정지 구간을 제외한 실제 경과 시간(ms).
+  int get activeElapsedMs {
+    final DateTime? segStart = _activeSegmentStart;
+    final int runningDelta = (!_paused && _running && segStart != null)
+        ? _clock().difference(segStart).inMilliseconds.clamp(0, 1 << 30)
+        : 0;
+    return _elapsedActiveMs + runningDelta;
+  }
+
+  /// 화면 표시용 도보 시간(ms): 엔진 확정값과 실시간 경과 시간 중 큰 값.
+  int get displayDurationMs => math.max(_walkDurationMs, activeElapsedMs);
+
+  /// 화면 표시용 걸음 수: 엔진 확정값과 차량 제외 실시간 센서 걸음 수 중 큰 값.
+  int get displaySteps => math.max(_walkSteps, _rawSteps);
+
+  /// 화면·알림 표시용 실시간 진행값 (DB 저장용 확정값 `sessionRecorder.progress`와 분리).
+  WalkProgress get displayProgress =>
+      WalkProgress(_walkMeters, displayDurationMs, displaySteps, _lastTraceMs);
+
+  void _startUiTimer() {
+    _stopUiTimer();
+    _uiTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!_disposed && _running && !_paused) {
+        onStateChanged?.call();
+      }
+    });
+  }
+
+  void _stopUiTimer() {
+    _uiTimer?.cancel();
+    _uiTimer = null;
+  }
+
+  void _freezeElapsed() {
+    final DateTime? segStart = _activeSegmentStart;
+    if (segStart != null) {
+      _elapsedActiveMs += _clock()
+          .difference(segStart)
+          .inMilliseconds
+          .clamp(0, 1 << 30);
+      _activeSegmentStart = null;
+    }
+  }
 
   CellIndex _resolveCellIndex() {
     final CellHierarchyResolver resolver = dependencies.cellResolver;
@@ -138,6 +187,10 @@ final class RealExplorationRunner {
     _vehicleSince = null;
     _vehiclePromptSent = false;
     _stopSafeguardTimer();
+    _elapsedActiveMs = 0;
+    _activeSegmentStart = null;
+    _rawSteps = 0;
+    _stopUiTimer();
 
     final int nowMs = _clock().millisecondsSinceEpoch;
     dependencies.sessionRecorder.start(
@@ -193,6 +246,8 @@ final class RealExplorationRunner {
     }
 
     _startSafeguardTimer();
+    _activeSegmentStart = _clock();
+    _startUiTimer();
     onStateChanged?.call();
   }
 
@@ -269,6 +324,8 @@ final class RealExplorationRunner {
     _autoPausedAt = auto ? _clock() : null;
     _stillSince = null;
     _vehicleSince = null;
+    _freezeElapsed();
+    _stopUiTimer();
     _engine = null;
     _applyUnlockEvents(<UnlockEvent>[
       ...engine.finish(_lastTraceMs),
@@ -291,6 +348,8 @@ final class RealExplorationRunner {
     _vehicleSince = null;
     _vehiclePromptSent = false;
     _engine = engine;
+    _activeSegmentStart = _clock();
+    _startUiTimer();
     onStateChanged?.call();
   }
 
@@ -341,6 +400,9 @@ final class RealExplorationRunner {
       _lastTraceMs = event.tMs;
     }
 
+    if (event is StepSample && _motionMode != MotionMode.vehicle) {
+      _rawSteps += event.count;
+    }
     if (event is StepSample && _motionMode == MotionMode.walking) {
       _estimateWalk(event);
     }
@@ -463,6 +525,8 @@ final class RealExplorationRunner {
     _stillSince = null;
     _vehicleSince = null;
     _stopSafeguardTimer();
+    _freezeElapsed();
+    _stopUiTimer();
 
     try {
       final StreamSubscription<TraceEvent>? sub = _eventSub;
@@ -510,6 +574,8 @@ final class RealExplorationRunner {
     _disposed = true;
     _running = false;
     _stopSafeguardTimer();
+    _freezeElapsed();
+    _stopUiTimer();
     await _eventSub?.cancel();
     _eventSub = null;
     try {

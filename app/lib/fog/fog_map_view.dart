@@ -126,6 +126,7 @@ class FogMapView extends StatefulWidget {
     required this.currentLng,
     this.pendingPoints = const <({double lat, double lng})>{},
     this.route = const <({double lat, double lng})>[],
+    this.routeSegments,
     this.discoverySpots = const <FogDiscoverySpot>[],
     this.showRecommendations = false,
     this.recommendedSpots = const <FogRecommendedSpot>[],
@@ -148,6 +149,9 @@ class FogMapView extends StatefulWidget {
 
   /// 이번 탐험에서 걸은 경로.
   final List<({double lat, double lng})> route;
+
+  /// 구간별로 분할된 경로. 주어지면 [route] 대신 각 구간을 끊어서 그린다.
+  final List<List<({double lat, double lng})>>? routeSegments;
   final List<FogDiscoverySpot> discoverySpots;
   final bool showRecommendations;
   final List<FogRecommendedSpot> recommendedSpots;
@@ -247,6 +251,7 @@ class FogMapViewState extends State<FogMapView> {
       currentLng: widget.currentLng,
       pendingPoints: widget.pendingPoints,
       route: widget.route,
+      routeSegments: widget.routeSegments,
       discoverySpots: widget.discoverySpots,
       showRecommendations: widget.showRecommendations,
       recommendedSpots: widget.recommendedSpots,

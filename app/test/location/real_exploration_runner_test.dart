@@ -327,6 +327,40 @@ void main() {
       expect(recorded[2], isA<StepSample>());
     });
 
+    test('displayDurationMs와 displaySteps는 일시정지를 제외하고 실시간으로 갱신된다', () async {
+      final AppDependencies deps = AppDependencies.inMemory();
+      addTearDown(deps.dispose);
+      final _FakeLocationSource source = _FakeLocationSource();
+      addTearDown(source.dispose);
+      DateTime now = DateTime.fromMillisecondsSinceEpoch(1767000000000);
+      final RealExplorationRunner runner = RealExplorationRunner(
+        dependencies: deps,
+        locationSourceOverride: source,
+        clock: () => now,
+      );
+      addTearDown(runner.dispose);
+
+      await runner.start();
+      now = now.add(const Duration(seconds: 7));
+      expect(runner.displayDurationMs, 7000);
+
+      // 차량 상태가 아닐 때 들어온 걸음은 즉시 표시된다
+      source.emit(const StepSample(tMs: 1000, count: 5));
+      await Future<void>.delayed(Duration.zero);
+      expect(runner.displaySteps, 5);
+
+      // 일시정지 중에는 경과 시간이 늘어나지 않는다
+      runner.pause();
+      now = now.add(const Duration(seconds: 15));
+      expect(runner.displayDurationMs, 7000);
+
+      await runner.resume();
+      now = now.add(const Duration(seconds: 3));
+      expect(runner.displayDurationMs, 10000);
+
+      await runner.stopAndFinish(saveSession: false);
+    });
+
     test('위치 소스 시작이 실패하면 실행 상태와 세션을 남기지 않고 예외를 전달한다', () async {
       final AppDependencies deps = AppDependencies.inMemory();
       addTearDown(deps.dispose);

@@ -141,4 +141,56 @@ void main() {
     ];
     expect(simplifyRoute(l, 5), l);
   });
+
+  test('차량 이동 후 다른 지역 도보 시 경로가 직선으로 이어지지 않고 구간별로 분리된다', () async {
+    recorder.start(source: DataSourceMode.real, startedAtMs: 1000);
+
+    // 1구간: 성수동에서 500m 직선 도보
+    recorder.onUnlockEvent(const ModeChanged(MotionMode.walking, 10));
+    for (int i = 0; i <= 5; i++) {
+      recorder.onLocation(
+        LocationSample(
+          tMs: 10 + i * 1000,
+          lat: 37.5446 + i * 0.0009,
+          lng: 127.0557,
+          accuracyM: 5,
+        ),
+      );
+    }
+
+    // 차량으로 약 1.8km 이동 후 2구간 도보 시작
+    recorder.onUnlockEvent(const ModeChanged(MotionMode.vehicle, 10000));
+    recorder.onUnlockEvent(const ModeChanged(MotionMode.walking, 20000));
+    for (int i = 0; i <= 3; i++) {
+      recorder.onLocation(
+        LocationSample(
+          tMs: 20000 + i * 1000,
+          lat: 37.5600 + i * 0.0004,
+          lng: 127.0600,
+          accuracyM: 5,
+        ),
+      );
+    }
+
+    expect(recorder.routeSegments, hasLength(2));
+
+    // 단순화 저장 후 재분할해도 2개 구간이 그대로 유지된다
+    final List<LatLng> saved = simplifyRouteSegments(
+      recorder.routeSegments,
+      SessionRecorder.routeToleranceM,
+    );
+    final List<List<LatLng>> restored = splitRouteSegments(saved);
+    expect(restored, hasLength(2));
+    expect(restored.first.length, greaterThanOrEqualTo(2));
+    expect(restored.last.length, greaterThanOrEqualTo(2));
+
+    // 단일 500m 직선 도보만 저장해도 보강 덕분에 1개 구간으로 유지된다
+    final List<LatLng> straightSaved = simplifyRouteSegments(
+      const <List<LatLng>>[
+        <LatLng>[(lat: 37.5446, lng: 127.0557), (lat: 37.5491, lng: 127.0557)],
+      ],
+      SessionRecorder.routeToleranceM,
+    );
+    expect(splitRouteSegments(straightSaved), hasLength(1));
+  });
 }
