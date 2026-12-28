@@ -29,11 +29,11 @@ void main() {
     expect(f.accept(at(10000, 14)), isNotNull);
   });
 
-  test('mock과 정확도 30m 초과는 버린다', () {
+  test('mock과 정확도 40m 초과는 버린다', () {
     final f = warmed();
     expect(f.accept(at(20000, 20, mock: true)), isNull);
-    expect(f.accept(at(25000, 25, acc: 31)), isNull);
-    expect(f.accept(at(30000, 30, acc: 30)), isNotNull);
+    expect(f.accept(at(25000, 25, acc: 41)), isNull);
+    expect(f.accept(at(30000, 30, acc: 40)), isNotNull);
   });
 
   test('5초에 1km 튄 위치는 버린다', () {

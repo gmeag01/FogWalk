@@ -31,7 +31,8 @@ class UnlockEngine {
   final Set<int> _unlocked;
   final Set<int> _passed;
 
-  final Map<int, int> _pending = {};
+  final Map<int, ({int addedAtMs, int requiredMs})> _pending = {};
+  late int _initialPendingRemaining = _rules.initialPendingCells;
   LocationSample? _lastAcceptedFix;
   MotionMode _lastMode = MotionMode.unknown;
   int? _lastEventMs;
@@ -50,6 +51,7 @@ class UnlockEngine {
       _evidence.forget(cell);
     }
     _pending.clear();
+    _initialPendingRemaining = _rules.initialPendingCells;
     _lastAcceptedFix = null;
     _lastMode = MotionMode.unknown;
     _walkMeters = 0.0;
@@ -59,6 +61,9 @@ class UnlockEngine {
 
   void _handleModeTransition(MotionMode mode, int tMs, List<UnlockEvent> out) {
     if (mode != _lastMode) {
+      if (_lastMode == MotionMode.vehicle && mode == MotionMode.walking) {
+        _initialPendingRemaining = _rules.initialPendingCells;
+      }
       _lastMode = mode;
       out.add(ModeChanged(mode, tMs));
     }
@@ -78,7 +83,13 @@ class UnlockEngine {
   void _tryPend(int cell, int tMs, List<UnlockEvent> out) {
     if (_unlocked.contains(cell) || _pending.containsKey(cell)) return;
     if (_evidence.satisfied(cell)) {
-      _pending[cell] = tMs;
+      final int requiredMs = _initialPendingRemaining > 0
+          ? _rules.initialPendingMs
+          : _rules.pendingMs;
+      if (_initialPendingRemaining > 0) {
+        _initialPendingRemaining--;
+      }
+      _pending[cell] = (addedAtMs: tMs, requiredMs: requiredMs);
       out.add(CellPending(cell, tMs));
     }
   }
@@ -109,7 +120,7 @@ class UnlockEngine {
     if (_motion.latched || _pending.isEmpty) return;
     final matured = <int>[];
     for (final entry in _pending.entries) {
-      if (tMs - entry.value >= _rules.pendingMs) {
+      if (tMs - entry.value.addedAtMs >= entry.value.requiredMs) {
         matured.add(entry.key);
       }
     }

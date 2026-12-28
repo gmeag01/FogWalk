@@ -22,11 +22,11 @@ void main() {
     expect(ev.satisfied(c), isTrue);
   });
 
-  test('(b) 경로 29m는 미충족, 30m는 충족', () {
+  test('(b) 경로 19m는 미충족, 20m는 충족', () {
     final cells = FakeCellIndex();
     final ev = CellEvidence(cells, const UnlockRules());
     final c = cells.cellAt(37.5, 127.0, 10);
-    ev.addPath(c, 29);
+    ev.addPath(c, 19);
     expect(ev.satisfied(c), isFalse);
 
     ev.addPath(c, 1);

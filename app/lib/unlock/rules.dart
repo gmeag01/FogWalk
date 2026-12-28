@@ -1,7 +1,7 @@
 /// 해금 판정에 사용하는 수치 규칙 모음.
 class UnlockRules {
   const UnlockRules({
-    this.maxAccuracyM = 30,
+    this.maxAccuracyM = 40,
     this.skipFirstFixes = 2,
     this.jumpSpeedFactor = 3,
     this.jumpAbsSpeedMps = 100,
@@ -17,14 +17,19 @@ class UnlockRules {
     this.stepWindowMs = 30000,
     this.strideMinM = 0.5,
     this.strideMaxM = 1.2,
-    this.walkMaxSpeedMps = 2.5,
+    this.walkMaxSpeedMps = 3.5,
     this.vehicleWindowMs = 60000,
     this.vehicleSpeedMps = 7,
-    this.releaseSteps = 20,
+    this.releaseSteps = 15,
     this.passedMaxSpeedMps = 100,
-    this.pendingMs = 60000,
+    this.pendingMs = 15000,
+    this.initialPendingMs = 30000,
+    this.initialPendingCells = 2,
+    this.zeroStepGraceMs = 45000,
+    this.zeroStepMinSpeedMps = 0.6,
+    this.zeroStepMaxSpeedMps = 2.5,
     this.minFixesPerCell = 2,
-    this.minPathInCellM = 30,
+    this.minPathInCellM = 20,
   });
 
   final double maxAccuracyM;
@@ -49,6 +54,11 @@ class UnlockRules {
   final int releaseSteps;
   final double passedMaxSpeedMps;
   final int pendingMs;
+  final int initialPendingMs;
+  final int initialPendingCells;
+  final int zeroStepGraceMs;
+  final double zeroStepMinSpeedMps;
+  final double zeroStepMaxSpeedMps;
   final int minFixesPerCell;
   final double minPathInCellM;
 }
