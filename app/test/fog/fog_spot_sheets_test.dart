@@ -9,6 +9,7 @@ void main() {
     WidgetTester tester,
   ) async {
     int startCalls = 0;
+    int navigateCalls = 0;
     int removeCalls = 0;
     const FogDiscoverySpot spot = FogDiscoverySpot(
       id: 'disc_1',
@@ -28,6 +29,7 @@ void main() {
                 spot: spot,
                 isExploring: false,
                 onStartExploration: () => startCalls++,
+                onNavigate: () => navigateCalls++,
                 onRemoveSpot: () => removeCalls++,
               ),
               child: const Text('열기'),
@@ -43,10 +45,17 @@ void main() {
     expect(find.text('새 동네 발견 · 성수1가2동'), findsOneWidget);
     expect(find.textContaining('성수1가2동 구역이'), findsOneWidget);
     expect(find.text('탐험 시작'), findsOneWidget);
+    expect(find.text('길찾기'), findsOneWidget);
 
     await tester.tap(find.text('탐험 시작'));
     await tester.pumpAndSettle();
     expect(startCalls, 1);
+
+    await tester.tap(find.text('열기'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('길찾기'));
+    await tester.pumpAndSettle();
+    expect(navigateCalls, 1);
 
     // 다시 열어 마커 지우기 검증
     await tester.tap(find.text('열기'));
@@ -84,6 +93,7 @@ void main() {
     WidgetTester tester,
   ) async {
     int moveCalls = 0;
+    int navigateCalls = 0;
     final List<FogRecommendedSpot> cases = <FogRecommendedSpot>[
       FogRecommendedSpot(
         id: 'r1',
@@ -121,6 +131,7 @@ void main() {
                   context,
                   spot: spot,
                   onMoveHere: () => moveCalls++,
+                  onNavigate: () => navigateCalls++,
                 ),
                 child: Text('open_${spot.id}'),
               ),
@@ -138,9 +149,15 @@ void main() {
       );
       await tester.tap(find.text('여기로 이동'));
       await tester.pumpAndSettle();
+
+      await tester.tap(find.text('open_${spot.id}'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('길찾기'));
+      await tester.pumpAndSettle();
     }
 
     expect(moveCalls, 3);
+    expect(navigateCalls, 3);
     expect(cases[0].tier, RecommendationTier.hidden);
     expect(cases[1].tier, RecommendationTier.rising);
     expect(cases[2].tier, RecommendationTier.hot);

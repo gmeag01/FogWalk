@@ -28,6 +28,7 @@ import 'onboarding/onboarding_models.dart';
 import 'onboarding/widgets/onboarding_intro_screen.dart';
 import 'onboarding/widgets/permission_rationale_sheet.dart';
 import 'onboarding/widgets/samsung_battery_guide_sheet.dart';
+import 'pins/naver_map_launcher.dart';
 import 'pins/widgets/diary_screen.dart';
 import 'pins/widgets/pin_adjust_screen.dart';
 import 'pins/widgets/pin_editor_sheet.dart';
@@ -1078,6 +1079,8 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
+          duration: const Duration(seconds: 4),
+          persist: false,
           content: Text('${event.notificationTitle} ${event.notificationBody}'),
           action: _isExploring
               ? null
@@ -1108,6 +1111,28 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
     }
   }
 
+  Future<void> _openWalkDirections({
+    required double lat,
+    required double lng,
+    String? name,
+  }) async {
+    bool opened = false;
+    try {
+      opened = await NaverMapLauncher.openWalkDirections(
+        destLat: lat,
+        destLng: lng,
+        destName: name,
+      );
+    } catch (_) {
+      opened = false;
+    }
+    if (!opened && mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('네이버 지도 길찾기를 열지 못했습니다.')));
+    }
+  }
+
   void _onDiscoverySpotTapped(FogDiscoverySpot spot) {
     unawaited(
       showDiscoverySpotSheet(
@@ -1117,6 +1142,13 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
         onStartExploration: _isExploring
             ? null
             : () => unawaited(_startExploration()),
+        onNavigate: () => unawaited(
+          _openWalkDirections(
+            lat: spot.lat,
+            lng: spot.lng,
+            name: spot.captionText,
+          ),
+        ),
         onRemoveSpot: _sourceMode == DataSourceMode.demo
             ? () {
                 _demoPassiveSimulator.removeDiscoveredSpot(spot.id);
@@ -1134,6 +1166,13 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
         spot: spot,
         onMoveHere: () => unawaited(
           _fogMapController.moveToLocation(spot.lat, spot.lng, zoom: 16.0),
+        ),
+        onNavigate: () => unawaited(
+          _openWalkDirections(
+            lat: spot.lat,
+            lng: spot.lng,
+            name: spot.captionText,
+          ),
         ),
       ),
     );

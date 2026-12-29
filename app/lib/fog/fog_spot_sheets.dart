@@ -9,6 +9,7 @@ Future<void> showDiscoverySpotSheet(
   required FogDiscoverySpot spot,
   required bool isExploring,
   VoidCallback? onStartExploration,
+  VoidCallback? onNavigate,
   VoidCallback? onRemoveSpot,
 }) {
   final String dongText = spot.dongName.trim();
@@ -28,13 +29,47 @@ Future<void> showDiscoverySpotSheet(
       title: spot.captionText,
       description: description,
       actions: <Widget>[
-        if (!isExploring && onStartExploration != null)
+        if (!isExploring && onStartExploration != null && onNavigate != null)
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.of(sheetContext).pop();
+                    onNavigate();
+                  },
+                  icon: const Icon(Icons.directions_walk_rounded, size: 18),
+                  label: const Text('길찾기'),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              Expanded(
+                child: FilledButton(
+                  onPressed: () {
+                    Navigator.of(sheetContext).pop();
+                    onStartExploration();
+                  },
+                  child: const Text('탐험 시작'),
+                ),
+              ),
+            ],
+          )
+        else if (!isExploring && onStartExploration != null)
           FilledButton(
             onPressed: () {
               Navigator.of(sheetContext).pop();
               onStartExploration();
             },
             child: const Text('탐험 시작'),
+          )
+        else if (onNavigate != null)
+          OutlinedButton.icon(
+            onPressed: () {
+              Navigator.of(sheetContext).pop();
+              onNavigate();
+            },
+            icon: const Icon(Icons.directions_walk_rounded, size: 18),
+            label: const Text('길찾기'),
           ),
         Row(
           mainAxisAlignment: MainAxisAlignment.end,
@@ -64,6 +99,7 @@ Future<void> showRecommendedSpotSheet(
   BuildContext context, {
   required FogRecommendedSpot spot,
   VoidCallback? onMoveHere,
+  VoidCallback? onNavigate,
 }) {
   final String? dong = spot.dongName?.trim();
   final String prefix = (dong != null && dong.isNotEmpty) ? '$dong · ' : '';
@@ -81,7 +117,41 @@ Future<void> showRecommendedSpotSheet(
       title: spot.captionText,
       description: description,
       actions: <Widget>[
-        if (onMoveHere != null)
+        if (onMoveHere != null && onNavigate != null)
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () {
+                    Navigator.of(sheetContext).pop();
+                    onMoveHere();
+                  },
+                  child: const Text('여기로 이동'),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: () {
+                    Navigator.of(sheetContext).pop();
+                    onNavigate();
+                  },
+                  icon: const Icon(Icons.directions_walk_rounded, size: 18),
+                  label: const Text('길찾기'),
+                ),
+              ),
+            ],
+          )
+        else if (onNavigate != null)
+          FilledButton.icon(
+            onPressed: () {
+              Navigator.of(sheetContext).pop();
+              onNavigate();
+            },
+            icon: const Icon(Icons.directions_walk_rounded, size: 18),
+            label: const Text('길찾기'),
+          )
+        else if (onMoveHere != null)
           FilledButton(
             onPressed: () {
               Navigator.of(sheetContext).pop();
