@@ -6,5 +6,6 @@ export 'fog_models.dart';
 export 'fog_overlay_differ.dart';
 export 'fog_region_builder.dart';
 export 'fog_spot_overlays.dart';
+export 'fog_spot_sheets.dart';
 export 'map_symbols.dart';
 export 'naver_map_bootstrap.dart';

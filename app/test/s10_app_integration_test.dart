@@ -365,4 +365,68 @@ void main() {
     await tester.pump(Duration.zero);
     await deps.dispose();
   });
+
+  testWidgets('DEMO 개발 도구에서 패시브 발견 시뮬레이션·추천 보기 토글·초기화가 동작한다', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final AppDependencies deps = AppDependencies.inMemory(
+      permissionBridge: FakePermissionBridge(
+        initialStates: <AppPermissionKind, PermissionGrantState>{
+          for (final AppPermissionKind kind in AppPermissionKind.values)
+            kind: PermissionGrantState.granted,
+        },
+        ignoringBatteryOptimizations: true,
+        manufacturer: 'google',
+      ),
+    );
+
+    await tester.pumpWidget(FogExplorerApp(dependencies: deps));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    await tester.openDevTools();
+    await tester.tap(find.text('REAL'));
+    await tester.pumpAndSettle();
+    expect(find.text('DEMO'), findsNWidgets(2));
+    expect(find.text('패시브 발견 시뮬'), findsOneWidget);
+    expect(find.text('추천 보기 OFF'), findsOneWidget);
+
+    await tester.tap(find.text('패시브 발견 시뮬'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('새로운 동네를 발견했어요!'), findsOneWidget);
+    final FogMapView afterDiscovery = tester.widget<FogMapView>(
+      find.byType(FogMapView),
+    );
+    expect(afterDiscovery.discoverySpots, hasLength(1));
+
+    ScaffoldMessenger.of(tester.element(find.byType(FogMapView)))
+        .removeCurrentSnackBar();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('추천 보기 OFF'));
+    await tester.pumpAndSettle();
+    expect(find.text('추천 보기 ON'), findsOneWidget);
+    final FogMapView afterRec = tester.widget<FogMapView>(
+      find.byType(FogMapView),
+    );
+    expect(afterRec.showRecommendations, isTrue);
+    expect(afterRec.recommendedSpots, hasLength(7));
+
+    await tester.tap(find.text('DEMO 초기화'));
+    await tester.pumpAndSettle();
+    final FogMapView afterReset = tester.widget<FogMapView>(
+      find.byType(FogMapView),
+    );
+    expect(afterReset.discoverySpots, isEmpty);
+    expect(afterReset.showRecommendations, isFalse);
+    expect(find.text('추천 보기 OFF'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(Duration.zero);
+    await deps.dispose();
+  });
 }

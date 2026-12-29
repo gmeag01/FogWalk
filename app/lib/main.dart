@@ -17,6 +17,7 @@ import 'fog/fog.dart';
 import 'home/map_sheet.dart';
 import 'home/settings_screen.dart';
 import 'location/demo_exploration_runner.dart';
+import 'location/demo_passive_simulator.dart';
 import 'location/exploration_notification.dart';
 import 'location/fog_location_channel.dart';
 import 'location/location_source.dart';
@@ -162,6 +163,10 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
           if (mounted) setState(() {});
         },
       );
+  late final DemoPassiveSimulator _demoPassiveSimulator = DemoPassiveSimulator(
+    onDiscovered: _handleDemoPassiveDiscovered,
+  );
+  bool _showDemoRecommendations = false;
   bool _followDemoCamera = true;
   bool _followRealCamera = true;
   DateTime? _lastCameraMoveAt;
@@ -321,6 +326,7 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
       unawaited(real.dispose());
     }
     unawaited(_passiveMonitor.dispose());
+    _demoPassiveSimulator.dispose();
     _fogMapController.dispose();
     super.dispose();
   }
@@ -472,9 +478,13 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
     setState(() {
       _sourceMode = nextMode;
       _newCellsToday = _watchNewCellsToday();
+      if (nextMode != DataSourceMode.demo) {
+        _showDemoRecommendations = false;
+      }
     });
     await _refreshConquestHud();
     _fogMapController.refreshFog(immediate: true);
+    unawaited(_syncPassiveMonitoringState());
   }
 
   /// 와이어프레임 `04 (#ready)` -> `[탐험 시작]`:
@@ -1038,6 +1048,10 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
       }
     }
     await widget.dependencies.demoDataManager.resetAllDemoData();
+    _demoPassiveSimulator.reset();
+    if (mounted) {
+      setState(() => _showDemoRecommendations = false);
+    }
     _clearLevelUpState();
     _knownDongTiers.removeWhere(
       (String key, _) => key.startsWith('${DataSourceMode.demo.dbValue}:'),
@@ -1048,6 +1062,81 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(const SnackBar(content: Text('데모 데이터(칸·핀·기록)를 초기화했습니다.')));
+  }
+
+  void _handleDemoPassiveDiscovered(DemoPassiveDiscoveryEvent event) {
+    if (!mounted) return;
+    setState(() {});
+    unawaited(
+      _fogMapController.moveToLocation(
+        event.spot.lat,
+        event.spot.lng,
+        zoom: 15.2,
+      ),
+    );
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('${event.notificationTitle} ${event.notificationBody}'),
+          action: _isExploring
+              ? null
+              : SnackBarAction(
+                  label: '탐험 시작',
+                  onPressed: () => unawaited(_startExploration()),
+                ),
+        ),
+      );
+  }
+
+  void _triggerDemoPassiveDiscovery() {
+    final DemoPassiveDiscoveryEvent? event = _demoPassiveSimulator
+        .triggerNextDiscovery();
+    if (event == null) {
+      _demoPassiveSimulator.reset();
+      _demoPassiveSimulator.triggerNextDiscovery();
+    }
+  }
+
+  void _toggleDemoRecommendations() {
+    final bool next = !_showDemoRecommendations;
+    setState(() => _showDemoRecommendations = next);
+    if (next) {
+      unawaited(
+        _fogMapController.moveToLocation(37.5458, 127.0525, zoom: 14.6),
+      );
+    }
+  }
+
+  void _onDiscoverySpotTapped(FogDiscoverySpot spot) {
+    unawaited(
+      showDiscoverySpotSheet(
+        context,
+        spot: spot,
+        isExploring: _isExploring,
+        onStartExploration: _isExploring
+            ? null
+            : () => unawaited(_startExploration()),
+        onRemoveSpot: _sourceMode == DataSourceMode.demo
+            ? () {
+                _demoPassiveSimulator.removeDiscoveredSpot(spot.id);
+                if (mounted) setState(() {});
+              }
+            : null,
+      ),
+    );
+  }
+
+  void _onRecommendedSpotTapped(FogRecommendedSpot spot) {
+    unawaited(
+      showRecommendedSpotSheet(
+        context,
+        spot: spot,
+        onMoveHere: () => unawaited(
+          _fogMapController.moveToLocation(spot.lat, spot.lng, zoom: 16.0),
+        ),
+      ),
+    );
   }
 
   Future<void> _openPinEditor({
@@ -1322,9 +1411,15 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
               routeSegments: _isExploring
                   ? widget.dependencies.sessionRecorder.routeSegments
                   : const <List<LatLng>>[],
-              discoverySpots: _sourceMode == DataSourceMode.real
-                  ? _passiveMonitor.spots
-                  : const <FogDiscoverySpot>[],
+              discoverySpots: _sourceMode == DataSourceMode.demo
+                  ? _demoPassiveSimulator.discoveredSpots
+                  : _passiveMonitor.spots,
+              showRecommendations:
+                  _sourceMode == DataSourceMode.demo &&
+                  _showDemoRecommendations,
+              recommendedSpots: _sourceMode == DataSourceMode.demo
+                  ? DemoPassiveSimulator.sampleRecommendedSpots()
+                  : const <FogRecommendedSpot>[],
               controller: _fogMapController,
               onMapLongTapped: (double lat, double lng) => _openPinEditor(
                 method: PinPickMethod.longPress,
@@ -1339,6 +1434,8 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
                     initialPlaceName: placeName,
                   ),
               onPinTapped: (_) => _openDiary(initialTabIndex: 1),
+              onDiscoverySpotTapped: _onDiscoverySpotTapped,
+              onRecommendedSpotTapped: _onRecommendedSpotTapped,
             ),
 
           // 걷힌 지도 위에서도 정복률이 읽히게 위쪽을 안개색으로 덮는다
@@ -1522,12 +1619,25 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
                 isDemo ? DataSourceMode.real : DataSourceMode.demo,
               ),
             ),
-            if (isDemo)
+            if (isDemo) ...[
               _FloatingMiniChip(
                 label: 'DEMO 초기화',
                 color: AppColors.amber,
                 onTap: _resetDemoData,
               ),
+              _FloatingMiniChip(
+                label: '패시브 발견 시뮬',
+                color: AppColors.aqua,
+                onTap: _triggerDemoPassiveDiscovery,
+              ),
+              _FloatingMiniChip(
+                label: _showDemoRecommendations ? '추천 보기 ON' : '추천 보기 OFF',
+                color: _showDemoRecommendations
+                    ? AppColors.lime
+                    : AppColors.paper,
+                onTap: _toggleDemoRecommendations,
+              ),
+            ],
             _FloatingMiniChip(
               label: '성수2가3동 도보 칸 1개 해금 테스트',
               color: AppColors.paper,
