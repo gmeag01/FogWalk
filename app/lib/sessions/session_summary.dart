@@ -120,18 +120,20 @@ List<LatLng> trimForSharing(List<LatLng> route, {double radiusM = 200}) {
       distanceM(p.lat, p.lng, route.first.lat, route.first.lng) >= radiusM &&
       distanceM(p.lat, p.lng, route.last.lat, route.last.lng) >= radiusM;
 
-  // 단순화한 경로는 점 사이가 수백 m일 수 있어 촘촘히 나눈 뒤 자른다
-  final List<LatLng> dense = <LatLng>[
-    route.first,
-    for (int i = 1; i < route.length; i++)
-      ...interpolate(
-        route[i - 1].lat,
-        route[i - 1].lng,
-        route[i].lat,
-        route[i].lng,
-        5,
-      ),
-  ];
+  // 단순화한 경로는 점 사이가 수백 m일 수 있어 촘촘히 나눈 뒤 자른다.
+  // 다만 4점 이상에서 차량 이동처럼 크게 뛴 구간은 보간하지 않아 공유 카드에서도 끊어 그린다.
+  final List<LatLng> dense = <LatLng>[route.first];
+  for (int i = 1; i < route.length; i++) {
+    final LatLng prev = route[i - 1];
+    final LatLng next = route[i];
+    if (route.length > 3 &&
+        distanceM(prev.lat, prev.lng, next.lat, next.lng) >
+            SessionRecorder.savedRouteBreakM) {
+      dense.add(next);
+    } else {
+      dense.addAll(interpolate(prev.lat, prev.lng, next.lat, next.lng, 5));
+    }
+  }
   final int from = dense.indexWhere(isFar);
   final int to = dense.lastIndexWhere(isFar);
   if (from == to) return const <LatLng>[];

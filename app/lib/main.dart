@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -604,6 +605,19 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
     }
   }
 
+  WalkProgress? _currentDisplayProgress() {
+    final WalkProgress? rec = widget.dependencies.sessionRecorder.progress;
+    final RealExplorationRunner? real = _realRunner;
+    if (real == null) return rec;
+    final WalkProgress live = real.displayProgress;
+    return WalkProgress(
+      math.max(rec?.meters ?? 0, live.meters),
+      math.max(rec?.durationMs ?? 0, live.durationMs),
+      math.max(rec?.steps ?? 0, live.steps),
+      live.tMs,
+    );
+  }
+
   /// 탐험 중이면 알림의 요약을 바꾸고, 아니면 알림을 지운다.
   void _syncNotification() {
     final DemoExplorationRunner? demo = _demoRunner;
@@ -617,7 +631,7 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
         mode: _activeMotionMode,
         pendingCells: _activePendingPoints.length,
         newCells: demo?.sessionUnlockedCount ?? real?.sessionUnlockedCount ?? 0,
-        progress: widget.dependencies.sessionRecorder.progress,
+        progress: _currentDisplayProgress(),
         paused: _isPaused,
       ),
       demo: demo != null,
@@ -1305,6 +1319,9 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
               route: _isExploring
                   ? widget.dependencies.sessionRecorder.route
                   : const <LatLng>[],
+              routeSegments: _isExploring
+                  ? widget.dependencies.sessionRecorder.routeSegments
+                  : const <List<LatLng>>[],
               discoverySpots: _sourceMode == DataSourceMode.real
                   ? _passiveMonitor.spots
                   : const <FogDiscoverySpot>[],
@@ -1640,34 +1657,43 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
     return StreamBuilder<int>(
       stream: _newCellsToday,
       builder: (BuildContext context, AsyncSnapshot<int> newCells) =>
-          ExploringPanel(
-            mode: _activeMotionMode,
-            pendingCells: _activePendingPoints.length,
-            newCellsToday: newCells.data ?? 0,
-            progress: widget.dependencies.sessionRecorder.progress,
-            saving: _isSaving,
-            onAddPin: () => _openPinEditor(method: PinPickMethod.myLocation),
-            onPause: _pauseExploration,
-            onEnd: _stopExploration,
-            onEndByAssistiveTech: _confirmStopExploration,
-            onMyLocation: _moveToMyLocation,
-            onResume: _isPaused ? _resumeExploration : null,
-            activityPermissionDenied:
-                _sourceMode == DataSourceMode.real && _activityPermissionDenied,
-            onOpenPermissionSettings:
-                widget.dependencies.onboardingService.openAppSettings,
-            pinLoading: _isResolvingPinLocation,
-            playbackBar: demo == null
-                ? null
-                : _DemoPlaybackBar(
-                    runner: demo,
-                    followCamera: _followDemoCamera,
-                    onTogglePause: () =>
-                        demo.isPaused ? demo.resume() : demo.pause(),
-                    onCycleSpeed: _cycleDemoSpeed,
-                    onToggleFollowCamera: () =>
-                        setState(() => _followDemoCamera = !_followDemoCamera),
-                  ),
+          ValueListenableBuilder<bool>(
+            valueListenable: widget.dependencies.backupService.needsBackup,
+            builder: (_, bool needsBackup, _) => ExploringPanel(
+              mode: _activeMotionMode,
+              pendingCells: _activePendingPoints.length,
+              newCellsToday: newCells.data ?? 0,
+              progress: _currentDisplayProgress(),
+              saving: _isSaving,
+              onAddPin: () => _openPinEditor(method: PinPickMethod.myLocation),
+              onPause: _pauseExploration,
+              onEnd: _stopExploration,
+              onEndByAssistiveTech: _confirmStopExploration,
+              onMyLocation: _moveToMyLocation,
+              onResume: _isPaused ? _resumeExploration : null,
+              activityPermissionDenied:
+                  _sourceMode == DataSourceMode.real &&
+                  _activityPermissionDenied,
+              onOpenPermissionSettings:
+                  widget.dependencies.onboardingService.openAppSettings,
+              pinLoading: _isResolvingPinLocation,
+              onOpenDiary: () => _openDiary(initialTabIndex: 0),
+              onOpenRegions: _openRegions,
+              onOpenSettings: _openSettings,
+              needsBackup: needsBackup,
+              playbackBar: demo == null
+                  ? null
+                  : _DemoPlaybackBar(
+                      runner: demo,
+                      followCamera: _followDemoCamera,
+                      onTogglePause: () =>
+                          demo.isPaused ? demo.resume() : demo.pause(),
+                      onCycleSpeed: _cycleDemoSpeed,
+                      onToggleFollowCamera: () => setState(
+                        () => _followDemoCamera = !_followDemoCamera,
+                      ),
+                    ),
+            ),
           ),
     );
   }

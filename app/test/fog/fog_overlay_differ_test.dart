@@ -115,5 +115,11 @@ void main() {
       expect(b2, greaterThan(b3));
       expect(b3, 0.0);
     });
+
+    test('기본 FogRenderConfig의 지나친 칸 안개 불투명도는 70%이며 기본 안개보다 옅다', () {
+      const FogRenderConfig config = FogRenderConfig();
+      expect(config.passedFogOpacity, 0.70);
+      expect(config.passedFogOpacity, lessThan(config.mainFogOpacity));
+    });
   });
 }

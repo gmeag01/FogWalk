@@ -14,7 +14,7 @@ final class FogRenderConfig {
     this.fogBaseColor = AppColors.mapFog,
     this.regionalFogBaseColor = AppColors.mapFog,
     this.mainFogOpacity = 0.88,
-    this.passedFogOpacity = 0.48,
+    this.passedFogOpacity = 0.70,
     this.fogEdgeInsets = const <double>[-0.2, -0.1, 0, 0.1, 0.2],
     this.passedOutlineColor = const Color(0x991E7FC8),
     this.pendingFillColor = const Color(0x1F9A5B00),

@@ -197,37 +197,52 @@ class _SketchPainter extends CustomPainter {
     }
 
     if (route.isEmpty) return;
-    final List<Offset> line = <Offset>[
-      for (final LatLng p in route) project(p.lat, p.lng),
+    final List<List<Offset>> segmentLines = <List<Offset>>[
+      for (final List<LatLng> segment in splitRouteSegments(route))
+        if (segment.length >= 2)
+          <Offset>[for (final LatLng p in segment) project(p.lat, p.lng)],
     ];
-    final Path path = Path()..addPolygon(line, false);
-    final Paint stroke = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    final Color? outline = routeOutline;
-    if (outline != null) {
+    final Path path = Path();
+    for (final List<Offset> line in segmentLines) {
+      path.addPolygon(line, false);
+    }
+    if (segmentLines.isNotEmpty) {
+      final Paint stroke = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round;
+      final Color? outline = routeOutline;
+      if (outline != null) {
+        canvas.drawPath(
+          path,
+          stroke
+            ..color = outline
+            ..strokeWidth = strokeWidth + 4,
+        );
+      }
       canvas.drawPath(
         path,
         stroke
-          ..color = outline
-          ..strokeWidth = strokeWidth + 4,
+          ..color = routeColor
+          ..strokeWidth = strokeWidth,
       );
     }
-    canvas.drawPath(
-      path,
-      stroke
-        ..color = routeColor
-        ..strokeWidth = strokeWidth,
-    );
     if (showEnds) {
       void dot(Offset at, Color ring, Color fill) {
         canvas.drawCircle(at, 8, Paint()..color = ring);
         canvas.drawCircle(at, 5, Paint()..color = fill);
       }
 
-      dot(line.first, RouteMapColors.start, RouteMapColors.outline);
-      dot(line.last, RouteMapColors.outline, routeColor);
+      dot(
+        project(route.first.lat, route.first.lng),
+        RouteMapColors.start,
+        RouteMapColors.outline,
+      );
+      dot(
+        project(route.last.lat, route.last.lng),
+        RouteMapColors.outline,
+        routeColor,
+      );
     }
     for (final LatLng p in pins) {
       MapSymbols.paintPin(canvas, project(p.lat, p.lng));

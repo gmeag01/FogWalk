@@ -175,7 +175,8 @@ ExplorationNotice explorationNotice({
 );
 
 /// 탐험 중 하단 시트의 내용(DESIGN.md 11-1).
-class ExploringPanel extends StatelessWidget {
+/// 상단 핸들을 아래로 스와이프하거나 탭하면 1줄 미니 바로 접힌다.
+class ExploringPanel extends StatefulWidget {
   const ExploringPanel({
     super.key,
     required this.mode,
@@ -193,6 +194,10 @@ class ExploringPanel extends StatelessWidget {
     this.activityPermissionDenied = false,
     this.onOpenPermissionSettings,
     this.pinLoading = false,
+    this.onOpenDiary,
+    this.onOpenRegions,
+    this.onOpenSettings,
+    this.needsBackup = false,
   });
 
   final MotionMode? mode;
@@ -225,43 +230,224 @@ class ExploringPanel extends StatelessWidget {
   /// `PIN-3`: 내 위치 핀 좌표 측정 중(최대 15초)이면 true.
   final bool pinLoading;
 
+  /// 탐험 중 하단 바로가기 탭 콜백. 하나 이상 있으면 펼친 시트 하단에 1행 탭 바를 표시한다.
+  final VoidCallback? onOpenDiary;
+  final VoidCallback? onOpenRegions;
+  final VoidCallback? onOpenSettings;
+  final bool needsBackup;
+
+  @override
+  State<ExploringPanel> createState() => _ExploringPanelState();
+}
+
+class _ExploringPanelState extends State<ExploringPanel> {
+  bool _collapsed = false;
+  double _dragDeltaY = 0;
+
+  void _setCollapsed(bool next) {
+    if (_collapsed == next) return;
+    setState(() => _collapsed = next);
+  }
+
+  void _onVerticalDragUpdate(DragUpdateDetails details) {
+    _dragDeltaY += details.primaryDelta ?? 0;
+  }
+
+  void _onVerticalDragEnd(DragEndDetails details) {
+    final double velocity = details.primaryVelocity ?? 0;
+    if (velocity > 180 || _dragDeltaY > 28) {
+      _setCollapsed(true);
+    } else if (velocity < -180 || _dragDeltaY < -28) {
+      _setCollapsed(false);
+    }
+    _dragDeltaY = 0;
+  }
+
+  Widget _buildHandle() {
+    return Semantics(
+      button: true,
+      label: _collapsed ? '탐험 패널 펼치기' : '탐험 패널 접기',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _setCollapsed(!_collapsed),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Center(
+            child: Container(
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(
+                color: AppColors.edge,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStatusDot(Color color) {
+    return Container(
+      width: 8,
+      height: 8,
+      margin: const EdgeInsets.symmetric(horizontal: 4),
+      decoration: BoxDecoration(
+        color: color,
+        shape: BoxShape.circle,
+        boxShadow: [
+          BoxShadow(color: color.withValues(alpha: 0.2), spreadRadius: 4),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final status = onResume == null
-        ? motionStatus(mode, pendingCells)
-        : (label: '일시정지', dot: AppColors.muted, text: AppColors.muted);
+    final bool paused = widget.onResume != null;
+    final status = paused
+        ? (label: '일시정지', dot: AppColors.muted, text: AppColors.muted)
+        : motionStatus(widget.mode, widget.pendingCells);
     final double size = MediaQuery.sizeOf(context).width <= 360 ? 36 : 42;
+    final bool hasQuickNav =
+        widget.onOpenDiary != null ||
+        widget.onOpenRegions != null ||
+        widget.onOpenSettings != null;
+
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onVerticalDragUpdate: _onVerticalDragUpdate,
+      onVerticalDragEnd: _onVerticalDragEnd,
+      onVerticalDragCancel: () => _dragDeltaY = 0,
+      child: AnimatedSize(
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+        alignment: Alignment.bottomCenter,
+        child: _collapsed
+            ? _buildCollapsedBar(status: status, paused: paused)
+            : _buildExpandedSheet(
+                status: status,
+                size: size,
+                paused: paused,
+                hasQuickNav: hasQuickNav,
+              ),
+      ),
+    );
+  }
+
+  Widget _buildCollapsedBar({
+    required ({String label, Color dot, Color text}) status,
+    required bool paused,
+  }) {
+    final WalkProgress? progress = widget.progress;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(22, 10, 22, 16),
+      padding: const EdgeInsets.fromLTRB(16, 4, 12, 12),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 36,
-            height: 4,
-            decoration: BoxDecoration(
-              color: AppColors.edge,
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-          const SizedBox(height: 12),
+          _buildHandle(),
+          const SizedBox(height: 4),
           Row(
             children: [
-              Container(
-                width: 8,
-                height: 8,
-                margin: const EdgeInsets.symmetric(horizontal: 4),
-                decoration: BoxDecoration(
-                  color: status.dot,
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: status.dot.withValues(alpha: 0.2),
-                      spreadRadius: 4,
-                    ),
-                  ],
+              Expanded(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _setCollapsed(false),
+                  child: Row(
+                    children: [
+                      _buildStatusDot(status.dot),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          '${formatClock((progress?.durationMs ?? 0) ~/ 1000)} · '
+                          '${((progress?.meters ?? 0) / 1000).toStringAsFixed(2)}km · '
+                          '${formatCount(progress?.steps ?? 0)}걸음',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: AppColors.paper,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            fontFeatures: <FontFeature>[
+                              FontFeature.tabularFigures(),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      const Icon(
+                        Icons.keyboard_arrow_up_rounded,
+                        size: 18,
+                        color: AppColors.muted,
+                      ),
+                    ],
+                  ),
                 ),
               ),
+              const SizedBox(width: 8),
+              _MiniCircleButton(
+                tooltip: '핀 남기기',
+                background: AppColors.raised,
+                onTap: widget.pinLoading ? null : widget.onAddPin,
+                child: widget.pinLoading
+                    ? const SizedBox.square(
+                        dimension: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AppColors.paper,
+                        ),
+                      )
+                    : const Icon(
+                        AppIcons.pin,
+                        size: 18,
+                        color: AppColors.paper,
+                      ),
+              ),
+              const SizedBox(width: 6),
+              _MiniCircleButton(
+                tooltip: paused ? '탐험 다시 시작' : '탐험 일시정지',
+                background: AppColors.lime,
+                onTap: widget.saving
+                    ? null
+                    : (widget.onResume ?? widget.onPause),
+                child: widget.saving
+                    ? const SizedBox.square(
+                        dimension: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AppColors.onAccent,
+                        ),
+                      )
+                    : Icon(
+                        paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+                        size: 20,
+                        color: AppColors.onAccent,
+                      ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildExpandedSheet({
+    required ({String label, Color dot, Color text}) status,
+    required double size,
+    required bool paused,
+    required bool hasQuickNav,
+  }) {
+    final WalkProgress? progress = widget.progress;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(22, 4, 22, hasQuickNav ? 6 : 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _buildHandle(),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              _buildStatusDot(status.dot),
               const SizedBox(width: 5),
               Expanded(
                 child: Text(
@@ -273,13 +459,19 @@ class ExploringPanel extends StatelessWidget {
                   ),
                 ),
               ),
-              if (onResume != null)
-                TextButton(onPressed: onResume, child: const Text('다시 시작')),
+              if (paused)
+                TextButton(
+                  onPressed: widget.onResume,
+                  child: const Text('다시 시작'),
+                ),
               Text.rich(
                 TextSpan(
                   text: '오늘 새 칸 ',
                   children: [
-                    TextSpan(text: '+$newCellsToday', style: numberStyle(17)),
+                    TextSpan(
+                      text: '+${widget.newCellsToday}',
+                      style: numberStyle(17),
+                    ),
                   ],
                 ),
                 style: const TextStyle(
@@ -290,7 +482,7 @@ class ExploringPanel extends StatelessWidget {
               ),
             ],
           ),
-          if (activityPermissionDenied) ...[
+          if (widget.activityPermissionDenied) ...[
             const SizedBox(height: 8),
             Container(
               padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
@@ -324,9 +516,9 @@ class ExploringPanel extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (onOpenPermissionSettings != null)
+                  if (widget.onOpenPermissionSettings != null)
                     TextButton(
-                      onPressed: onOpenPermissionSettings,
+                      onPressed: widget.onOpenPermissionSettings,
                       style: TextButton.styleFrom(
                         foregroundColor: AppColors.amber,
                         padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -343,9 +535,9 @@ class ExploringPanel extends StatelessWidget {
               ),
             ),
           ],
-          if (playbackBar != null) ...[
+          if (widget.playbackBar != null) ...[
             const SizedBox(height: 10),
-            playbackBar!,
+            widget.playbackBar!,
           ],
           const SizedBox(height: 12),
           Row(
@@ -384,24 +576,138 @@ class ExploringPanel extends StatelessWidget {
               _RoundAction(
                 label: '핀 남기기',
                 icon: AppIcons.pin,
-                loading: pinLoading,
-                onTap: onAddPin,
+                loading: widget.pinLoading,
+                onTap: widget.onAddPin,
               ),
               _HoldToEndButton(
-                saving: saving,
-                paused: onResume != null,
-                onTogglePause: onResume ?? onPause,
-                onEnd: onEnd,
-                onEndByAssistiveTech: onEndByAssistiveTech,
+                saving: widget.saving,
+                paused: paused,
+                onTogglePause: widget.onResume ?? widget.onPause,
+                onEnd: widget.onEnd,
+                onEndByAssistiveTech: widget.onEndByAssistiveTech,
               ),
               _RoundAction(
                 label: '내 위치',
                 icon: AppIcons.gps,
-                onTap: onMyLocation,
+                onTap: widget.onMyLocation,
               ),
             ],
           ),
+          if (hasQuickNav) ...[
+            const SizedBox(height: 10),
+            const Divider(height: 1),
+            Row(
+              children: [
+                if (widget.onOpenDiary != null)
+                  Expanded(
+                    child: _CompactExploreTab(
+                      icon: AppIcons.diary,
+                      label: '다이어리',
+                      onTap: widget.onOpenDiary!,
+                    ),
+                  ),
+                if (widget.onOpenRegions != null)
+                  Expanded(
+                    child: _CompactExploreTab(
+                      icon: Icons.hexagon_outlined,
+                      label: '지역 정복률',
+                      onTap: widget.onOpenRegions!,
+                    ),
+                  ),
+                if (widget.onOpenSettings != null)
+                  Expanded(
+                    child: _CompactExploreTab(
+                      icon: Icons.settings_outlined,
+                      label: '설정',
+                      badgeLabel: widget.needsBackup ? '백업 필요' : null,
+                      onTap: widget.onOpenSettings!,
+                    ),
+                  ),
+              ],
+            ),
+          ],
         ],
+      ),
+    );
+  }
+}
+
+class _MiniCircleButton extends StatelessWidget {
+  const _MiniCircleButton({
+    required this.tooltip,
+    required this.background,
+    required this.onTap,
+    required this.child,
+  });
+
+  final String tooltip;
+  final Color background;
+  final VoidCallback? onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: background,
+        shape: const CircleBorder(),
+        child: InkWell(
+          onTap: onTap,
+          customBorder: const CircleBorder(),
+          child: SizedBox.square(dimension: 38, child: Center(child: child)),
+        ),
+      ),
+    );
+  }
+}
+
+class _CompactExploreTab extends StatelessWidget {
+  const _CompactExploreTab({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.badgeLabel,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final String? badgeLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(AppRadius.sm),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Semantics(
+          hint: badgeLabel,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Badge(
+                isLabelVisible: badgeLabel != null,
+                backgroundColor: AppColors.amber,
+                child: Icon(icon, size: 17, color: AppColors.muted),
+              ),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: AppColors.muted,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -511,6 +817,9 @@ class _HoldToEndButton extends StatefulWidget {
 
 class _HoldToEndButtonState extends State<_HoldToEndButton>
     with SingleTickerProviderStateMixin {
+  /// 짧은 탭으로 일시정지/재개를 허용하는 최대 홀드 비율(1초 기준 0.2초).
+  static const double _shortTapMaxProgress = 0.2;
+
   late final AnimationController _hold =
       AnimationController(
         vsync: this,
@@ -529,7 +838,7 @@ class _HoldToEndButtonState extends State<_HoldToEndButton>
     _hold.reverse();
     if (held == 1) return;
     // 끝내려다 일찍 뗀 것을 일시정지나 다시 시작으로 받지 않는다
-    if (held < 0.5) return widget.onTogglePause();
+    if (held < _shortTapMaxProgress) return widget.onTogglePause();
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(const SnackBar(content: Text('길게 누르면 탐험이 끝나요.')));

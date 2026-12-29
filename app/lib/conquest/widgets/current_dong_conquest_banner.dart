@@ -79,6 +79,14 @@ class CurrentDongConquestBanner extends StatelessWidget {
                       ),
                     ),
                   ],
+                  if (onTap != null) ...[
+                    const SizedBox(width: 2),
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      size: 16,
+                      color: AppColors.muted,
+                    ),
+                  ],
                 ],
               ),
               const SizedBox(height: 4),
