@@ -13,6 +13,7 @@ import '../theme/app_tokens.dart';
 import '../unlock/geo.dart';
 import 'fog_cell_geometry.dart';
 import 'fog_dev_preview.dart';
+import 'fog_discovery_outlines.dart';
 import 'fog_merger.dart';
 import 'fog_models.dart';
 import 'fog_overlay_differ.dart';
@@ -40,6 +41,7 @@ final class FogOverlayController {
     ValueNotifier<FogRenderStats>? statsNotifier,
     ValueNotifier<FogDevPreviewMode>? previewModeNotifier,
     ValueNotifier<bool>? showCellBordersNotifier,
+    ValueNotifier<String?>? selectedDiscoverySpotIdNotifier,
     List<FogDiscoverySpot> discoverySpots = const <FogDiscoverySpot>[],
     this._showRecommendations = false,
     List<FogRecommendedSpot> recommendedSpots = const <FogRecommendedSpot>[],
@@ -56,6 +58,8 @@ final class FogOverlayController {
            ValueNotifier<FogDevPreviewMode>(FogDevPreviewMode.live),
        showCellBordersNotifier =
            showCellBordersNotifier ?? ValueNotifier<bool>(false),
+       selectedDiscoverySpotIdNotifier =
+           selectedDiscoverySpotIdNotifier ?? ValueNotifier<String?>(null),
        _discoverySpots = List<FogDiscoverySpot>.unmodifiable(discoverySpots),
        _recommendedSpots = List<FogRecommendedSpot>.unmodifiable(
          recommendedSpots,
@@ -63,7 +67,9 @@ final class FogOverlayController {
        _ownsZoomNotifier = zoomNotifier == null,
        _ownsStatsNotifier = statsNotifier == null,
        _ownsPreviewModeNotifier = previewModeNotifier == null,
-       _ownsShowCellBordersNotifier = showCellBordersNotifier == null;
+       _ownsShowCellBordersNotifier = showCellBordersNotifier == null,
+       _ownsSelectedDiscoverySpotIdNotifier =
+           selectedDiscoverySpotIdNotifier == null;
 
   final AppDependencies _dependencies;
   final FogCellGeometry _geometry;
@@ -78,10 +84,12 @@ final class FogOverlayController {
   final ValueNotifier<FogRenderStats> statsNotifier;
   final ValueNotifier<FogDevPreviewMode> previewModeNotifier;
   final ValueNotifier<bool> showCellBordersNotifier;
+  final ValueNotifier<String?> selectedDiscoverySpotIdNotifier;
   final bool _ownsZoomNotifier;
   final bool _ownsStatsNotifier;
   final bool _ownsPreviewModeNotifier;
   final bool _ownsShowCellBordersNotifier;
+  final bool _ownsSelectedDiscoverySpotIdNotifier;
 
   NaverMapController? _mapController;
   ({double lat, double lng, double? zoom, double? bearing})? _pendingCameraMove;
@@ -122,6 +130,10 @@ final class FogOverlayController {
   final Map<String, NMarker> _activeDiscoveryMarkers = <String, NMarker>{};
   final Map<String, FogDiscoverySpot> _activeDiscoverySpots =
       <String, FogDiscoverySpot>{};
+  final Map<String, NPolylineOverlay> _activeDiscoveryOutlines =
+      <String, NPolylineOverlay>{};
+  final Map<String, FogDiscoveryOutlineSpec> _activeDiscoveryOutlineSpecs =
+      <String, FogDiscoveryOutlineSpec>{};
   final Map<String, NMarker> _activeRecommendedMarkers = <String, NMarker>{};
   final Map<String, FogRecommendedSpot> _activeRecommendedSpots =
       <String, FogRecommendedSpot>{};
@@ -207,6 +219,7 @@ final class FogOverlayController {
     await _syncUserLocationMarker();
     await _syncRoute();
     await _syncDiscoveryMarkers();
+    await _syncDiscoveryOutlines();
     await refreshFog();
     await _syncRecommendedMarkers();
   }
@@ -368,6 +381,13 @@ final class FogOverlayController {
     scheduleFogRefresh(delayMs: 0);
   }
 
+  void setSelectedDiscoverySpotId(String? spotId) {
+    if (_disposed) return;
+    if (selectedDiscoverySpotIdNotifier.value == spotId) return;
+    selectedDiscoverySpotIdNotifier.value = spotId;
+    unawaited(_syncDiscoveryOutlines());
+  }
+
   Future<void> resetNorth() async {
     final NaverMapController? controller = _mapController;
     if (_disposed || controller == null) return;
@@ -487,6 +507,7 @@ final class FogOverlayController {
 
         if (_disposed) break;
         await _applyDiff(controller, built.specs);
+        await _syncDiscoveryOutlines();
         if (_showRecommendations || _activeRecommendedMarkers.isNotEmpty) {
           await _syncRecommendedMarkers();
         }
@@ -1303,7 +1324,98 @@ final class FogOverlayController {
         await controller.deleteOverlay(stale.info);
       }
     }
+
+    await _syncDiscoveryOutlines();
   }
+
+  /// 패시브 발견 동네의 행정동 경계를 옅은 점선으로 스케치하고,
+  /// 발견 마커 탭으로 선택된 동네만 선명하게 강조한다.
+  Future<void> _syncDiscoveryOutlines() async {
+    final NaverMapController? controller = _mapController;
+    if (_disposed || controller == null) return;
+
+    final List<FogDiscoveryOutlineSpec> nextSpecs;
+    if (_discoverySpots.isEmpty) {
+      if (_activeDiscoveryOutlines.isEmpty) return;
+      nextSpecs = const <FogDiscoveryOutlineSpec>[];
+    } else {
+      final Map<String, int> unlockedByDong = await _dependencies.cellRepository
+          .countReachableUnlockedByDong(_sourceMode);
+      if (_disposed) return;
+      nextSpecs = FogDiscoveryOutlineBuilder.build(
+        spots: _discoverySpots,
+        assetDb: _dependencies.conquestAssetDb,
+        unlockedCountByDong: unlockedByDong,
+        selectedSpotId: selectedDiscoverySpotIdNotifier.value,
+      );
+    }
+
+    final FogSpotMarkerDiff<FogDiscoveryOutlineSpec> diff =
+        FogSpotOverlayPlanner.diff<FogDiscoveryOutlineSpec>(
+          activeByMarkerId: _activeDiscoveryOutlineSpecs,
+          nextItems: nextSpecs,
+          markerIdOf: (FogDiscoveryOutlineSpec spec) => spec.id,
+        );
+    if (diff.isEmpty) return;
+
+    for (final FogDiscoveryOutlineSpec spec in diff.toUpdate) {
+      final FogDiscoveryOutlineSpec? prev =
+          _activeDiscoveryOutlineSpecs[spec.id];
+      final NPolylineOverlay? existing = _activeDiscoveryOutlines[spec.id];
+      if (existing != null) {
+        if (prev == null || !listEquals(prev.points, spec.points)) {
+          existing.setCoords(_toNLatLngs(spec.points));
+        }
+        if (prev == null || prev.selected != spec.selected) {
+          existing
+            ..setColor(_discoveryOutlineColor(spec.selected))
+            ..setWidth(_discoveryOutlineWidth(spec.selected))
+            ..setPattern(_discoveryOutlinePattern(spec.selected))
+            ..setZIndex(spec.selected ? 10 : 0);
+        }
+      }
+      _activeDiscoveryOutlineSpecs[spec.id] = spec;
+    }
+
+    if (diff.toAdd.isNotEmpty) {
+      final Set<NAddableOverlay> toAdd = <NAddableOverlay>{};
+      for (final FogDiscoveryOutlineSpec spec in diff.toAdd) {
+        final NPolylineOverlay overlay =
+            NPolylineOverlay(
+                id: spec.id,
+                coords: _toNLatLngs(spec.points),
+                color: _discoveryOutlineColor(spec.selected),
+                width: _discoveryOutlineWidth(spec.selected),
+                lineCap: NLineCap.round,
+                lineJoin: NLineJoin.round,
+                pattern: _discoveryOutlinePattern(spec.selected),
+              )
+              ..setZIndex(spec.selected ? 10 : 0)
+              ..setMinZoom(kMinDiscoveryOutlineZoom)
+              ..setGlobalZIndex(_config.discoveryOutlineGlobalZIndex);
+        _activeDiscoveryOutlines[spec.id] = overlay;
+        _activeDiscoveryOutlineSpecs[spec.id] = spec;
+        toAdd.add(overlay);
+      }
+      await controller.addOverlayAll(toAdd);
+    }
+
+    for (final String staleId in diff.staleIds) {
+      _activeDiscoveryOutlineSpecs.remove(staleId);
+      final NPolylineOverlay? stale = _activeDiscoveryOutlines.remove(staleId);
+      if (stale != null) {
+        await controller.deleteOverlay(stale.info);
+      }
+    }
+  }
+
+  static Color _discoveryOutlineColor(bool selected) =>
+      selected ? AppColors.lime : AppColors.paper.withValues(alpha: 0.30);
+
+  static double _discoveryOutlineWidth(bool selected) => selected ? 2.6 : 1.6;
+
+  static List<int> _discoveryOutlinePattern(bool selected) =>
+      selected ? const <int>[8, 4] : const <int>[6, 5];
 
   /// `[추천 보기]` ON 및 `Z ≥ 13` Viewport BBox 내 추천 스팟 마커를 동기화한다.
   Future<void> _syncRecommendedMarkers() async {
@@ -1438,6 +1550,9 @@ final class FogOverlayController {
     }
     if (_ownsShowCellBordersNotifier) {
       showCellBordersNotifier.dispose();
+    }
+    if (_ownsSelectedDiscoverySpotIdNotifier) {
+      selectedDiscoverySpotIdNotifier.dispose();
     }
     _mapController = null;
   }

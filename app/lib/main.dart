@@ -1134,8 +1134,13 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
   }
 
   void _onDiscoverySpotTapped(FogDiscoverySpot spot) {
-    unawaited(
-      showDiscoverySpotSheet(
+    unawaited(_presentDiscoverySpotSheet(spot));
+  }
+
+  Future<void> _presentDiscoverySpotSheet(FogDiscoverySpot spot) async {
+    _fogMapController.setSelectedDiscoverySpotId(spot.id);
+    try {
+      await showDiscoverySpotSheet(
         context,
         spot: spot,
         isExploring: _isExploring,
@@ -1155,8 +1160,12 @@ class _FogExplorerHomeShellState extends State<FogExplorerHomeShell>
                 if (mounted) setState(() {});
               }
             : null,
-      ),
-    );
+      );
+    } finally {
+      if (mounted) {
+        _fogMapController.setSelectedDiscoverySpotId(null);
+      }
+    }
   }
 
   void _onRecommendedSpotTapped(FogRecommendedSpot spot) {

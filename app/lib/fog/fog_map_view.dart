@@ -30,6 +30,8 @@ final class FogMapController {
   final ValueNotifier<bool> showCellBordersNotifier = ValueNotifier<bool>(
     false,
   );
+  final ValueNotifier<String?> selectedDiscoverySpotIdNotifier =
+      ValueNotifier<String?>(null);
 
   ValueListenable<double> get zoomListenable => zoomNotifier;
   ValueListenable<FogRenderStats> get statsListenable => statsNotifier;
@@ -107,12 +109,21 @@ final class FogMapController {
     }
   }
 
+  void setSelectedDiscoverySpotId(String? spotId) {
+    if (_overlayController != null) {
+      _overlayController!.setSelectedDiscoverySpotId(spotId);
+    } else {
+      selectedDiscoverySpotIdNotifier.value = spotId;
+    }
+  }
+
   void dispose() {
     zoomNotifier.dispose();
     bearingNotifier.dispose();
     statsNotifier.dispose();
     previewModeNotifier.dispose();
     showCellBordersNotifier.dispose();
+    selectedDiscoverySpotIdNotifier.dispose();
   }
 }
 
@@ -208,6 +219,8 @@ class FogMapViewState extends State<FogMapView> {
       statsNotifier: widget.controller?.statsNotifier,
       previewModeNotifier: widget.controller?.previewModeNotifier,
       showCellBordersNotifier: widget.controller?.showCellBordersNotifier,
+      selectedDiscoverySpotIdNotifier:
+          widget.controller?.selectedDiscoverySpotIdNotifier,
       discoverySpots: widget.discoverySpots,
       showRecommendations: widget.showRecommendations,
       recommendedSpots: widget.recommendedSpots,
