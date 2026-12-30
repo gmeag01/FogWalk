@@ -1,5 +1,6 @@
 export 'fog_cell_geometry.dart';
 export 'fog_dev_preview.dart';
+export 'fog_discovery_outlines.dart';
 export 'fog_map_view.dart';
 export 'fog_merger.dart';
 export 'fog_models.dart';

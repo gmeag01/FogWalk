@@ -27,6 +27,7 @@ final class FogRenderConfig {
     this.cellOutlineWidth = 1.0,
     this.fogGlobalZIndex = 5,
     this.cellOutlineGlobalZIndex = 7,
+    this.discoveryOutlineGlobalZIndex = 9,
     this.pendingGlobalZIndex = 10,
     this.routeGlobalZIndex = 20,
     this.discoveryGlobalZIndex = 40,
@@ -65,6 +66,7 @@ final class FogRenderConfig {
 
   final int fogGlobalZIndex;
   final int cellOutlineGlobalZIndex;
+  final int discoveryOutlineGlobalZIndex;
   final int pendingGlobalZIndex;
   final int routeGlobalZIndex;
   final int discoveryGlobalZIndex;
