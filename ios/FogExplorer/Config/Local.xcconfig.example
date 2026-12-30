@@ -1,0 +1,8 @@
+NAVER_MAP_KEY_ID =
+MAPBOX_PUBLIC_TOKEN =
+
+
+// Generated for development by server/configure-landmarks.sh
+LANDMARK_HOST =
+LANDMARK_ACCESS =
+LANDMARK_PIN =

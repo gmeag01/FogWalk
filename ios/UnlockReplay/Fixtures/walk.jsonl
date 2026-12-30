@@ -1,0 +1,6 @@
+{"type":"act","t":0,"kind":"WALKING"}
+{"type":"loc","t":0,"lat":37.50045,"lng":127.00022,"acc":8,"mock":false}
+{"type":"loc","t":5000,"lat":37.50045,"lng":127.00028,"acc":8,"mock":false}
+{"type":"loc","t":10000,"lat":37.50045,"lng":127.00034,"acc":8,"mock":false}
+{"type":"step","t":14900,"n":7}
+{"type":"loc","t":15000,"lat":37.50045,"lng":127.00040,"acc":8,"mock":false}

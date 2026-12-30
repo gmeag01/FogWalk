@@ -1,0 +1,378 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+A00000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = file; path = "Data/LICENSE-DATA.txt"; sourceTree = SOURCE_ROOT; };
+B00000000000000000000006 = {isa = PBXBuildFile; fileRef = A00000000000000000000006; };
+A00000000000000000000005 = {isa = PBXFileReference; lastKnownFileType = file; path = "Data/Korea.districts"; sourceTree = SOURCE_ROOT; };
+D11A00000000000000000003 = {isa = PBXFileReference; lastKnownFileType = file; path = "Data/BarlowCondensed-Bold.ttf"; sourceTree = SOURCE_ROOT; };
+D11D00000000000000000003 = {isa = PBXFileReference; lastKnownFileType = file; path = "Data/seongsu_walk_bus_walk.jsonl"; sourceTree = SOURCE_ROOT; };
+D11C00000000000000000003 = {isa = PBXFileReference; lastKnownFileType = file; path = "Data/conquest.db"; sourceTree = SOURCE_ROOT; };
+D11B00000000000000000003 = {isa = PBXFileReference; lastKnownFileType = file; path = "Data/BarlowCondensed-OFL.txt"; sourceTree = SOURCE_ROOT; };
+D10D00000000000000000003 = {isa = PBXFileReference; lastKnownFileType = file; path = "Data/LotteWorldTower.webp"; sourceTree = SOURCE_ROOT; };
+D10C00000000000000000003 = {isa = PBXFileReference; lastKnownFileType = file; path = "Data/HallymFountain.webp"; sourceTree = SOURCE_ROOT; };
+B00000000000000000000005 = {isa = PBXBuildFile; fileRef = A00000000000000000000005; };
+D11A00000000000000000004 = {isa = PBXBuildFile; fileRef = D11A00000000000000000003; };
+D11D00000000000000000004 = {isa = PBXBuildFile; fileRef = D11D00000000000000000003; };
+D11C00000000000000000004 = {isa = PBXBuildFile; fileRef = D11C00000000000000000003; };
+D11B00000000000000000004 = {isa = PBXBuildFile; fileRef = D11B00000000000000000003; };
+D10D00000000000000000004 = {isa = PBXBuildFile; fileRef = D10D00000000000000000003; };
+D10C00000000000000000004 = {isa = PBXBuildFile; fileRef = D10C00000000000000000003; };
+
+/* Begin PBXBuildFile section */
+		000000000000000000000002 /* App/Campus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000001 /* App/Campus.swift */; };
+		000000000000000000000004 /* App/Exploration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000003 /* App/Exploration.swift */; };
+		000000000000000000000006 /* App/Home.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000005 /* App/Home.swift */; };
+		D10C00000000000000000002 /* App/Landmarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10C00000000000000000001 /* App/Landmarks.swift */; };
+		B00000000000000000000002 /* App/SessionViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000002 /* App/SessionViews.swift */; };
+		B00000000000000000000062 /* App/TeamSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000062 /* App/TeamSync.swift */; };
+		B00000000000000000000001 /* App/Sessions.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000001 /* App/Sessions.swift */; };
+		B00000000000000000000004 /* App/RegionViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000004 /* App/RegionViews.swift */; };
+		B00000000000000000000003 /* App/Districts.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000003 /* App/Districts.swift */; };
+		000000000000000000000008 /* App/Naver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000007 /* App/Naver.swift */; };
+		D10000000000000000000008 /* App/MapboxSurface.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10000000000000000000007 /* App/MapboxSurface.swift */; };
+		00000000000000000000000B /* H3/lib/algos.c in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000A /* H3/lib/algos.c */; };
+		00000000000000000000000D /* H3/lib/baseCells.c in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000C /* H3/lib/baseCells.c */; };
+		00000000000000000000000F /* H3/lib/bbox.c in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000E /* H3/lib/bbox.c */; };
+		000000000000000000000011 /* H3/lib/coordijk.c in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000010 /* H3/lib/coordijk.c */; };
+		000000000000000000000013 /* H3/lib/directedEdge.c in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000012 /* H3/lib/directedEdge.c */; };
+		000000000000000000000015 /* H3/lib/faceijk.c in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000014 /* H3/lib/faceijk.c */; };
+		000000000000000000000017 /* H3/lib/h3Assert.c in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000016 /* H3/lib/h3Assert.c */; };
+		000000000000000000000019 /* H3/lib/h3Index.c in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000018 /* H3/lib/h3Index.c */; };
+		00000000000000000000001B /* H3/lib/iterators.c in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000001A /* H3/lib/iterators.c */; };
+		00000000000000000000001D /* H3/lib/latLng.c in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000001C /* H3/lib/latLng.c */; };
+		00000000000000000000001F /* H3/lib/linkedGeo.c in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000001E /* H3/lib/linkedGeo.c */; };
+		000000000000000000000021 /* H3/lib/localij.c in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000020 /* H3/lib/localij.c */; };
+		000000000000000000000023 /* H3/lib/mathExtensions.c in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000022 /* H3/lib/mathExtensions.c */; };
+		000000000000000000000025 /* H3/lib/polygon.c in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000024 /* H3/lib/polygon.c */; };
+		000000000000000000000027 /* H3/lib/vec2d.c in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000026 /* H3/lib/vec2d.c */; };
+		000000000000000000000029 /* H3/lib/vec3d.c in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000028 /* H3/lib/vec3d.c */; };
+		00000000000000000000002B /* H3/lib/vertex.c in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000002A /* H3/lib/vertex.c */; };
+		00000000000000000000002D /* H3/lib/vertexGraph.c in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000002C /* H3/lib/vertexGraph.c */; };
+		00000000000000000000003C /* NMapsMap in Frameworks */ = {isa = PBXBuildFile; productRef = 00000000000000000000003B /* NMapsMap */; };
+		D1000000000000000000003C /* MapboxMaps in Frameworks */ = {isa = PBXBuildFile; productRef = D1000000000000000000003B /* MapboxMaps */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		000000000000000000000001 /* App/Campus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/Campus.swift; sourceTree = SOURCE_ROOT; };
+		000000000000000000000003 /* App/Exploration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/Exploration.swift; sourceTree = SOURCE_ROOT; };
+		000000000000000000000005 /* App/Home.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/Home.swift; sourceTree = SOURCE_ROOT; };
+		D10C00000000000000000001 /* App/Landmarks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/Landmarks.swift; sourceTree = SOURCE_ROOT; };
+		A00000000000000000000002 /* App/SessionViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/SessionViews.swift; sourceTree = SOURCE_ROOT; };
+		A00000000000000000000062 /* App/TeamSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/TeamSync.swift; sourceTree = SOURCE_ROOT; };
+		A00000000000000000000001 /* App/Sessions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/Sessions.swift; sourceTree = SOURCE_ROOT; };
+		A00000000000000000000004 /* App/RegionViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/RegionViews.swift; sourceTree = SOURCE_ROOT; };
+		A00000000000000000000003 /* App/Districts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/Districts.swift; sourceTree = SOURCE_ROOT; };
+		000000000000000000000007 /* App/Naver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/Naver.swift; sourceTree = SOURCE_ROOT; };
+		D10000000000000000000007 /* App/MapboxSurface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/MapboxSurface.swift; sourceTree = SOURCE_ROOT; };
+		00000000000000000000000A /* H3/lib/algos.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = H3/lib/algos.c; sourceTree = SOURCE_ROOT; };
+		00000000000000000000000C /* H3/lib/baseCells.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = H3/lib/baseCells.c; sourceTree = SOURCE_ROOT; };
+		00000000000000000000000E /* H3/lib/bbox.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = H3/lib/bbox.c; sourceTree = SOURCE_ROOT; };
+		000000000000000000000010 /* H3/lib/coordijk.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = H3/lib/coordijk.c; sourceTree = SOURCE_ROOT; };
+		000000000000000000000012 /* H3/lib/directedEdge.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = H3/lib/directedEdge.c; sourceTree = SOURCE_ROOT; };
+		000000000000000000000014 /* H3/lib/faceijk.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = H3/lib/faceijk.c; sourceTree = SOURCE_ROOT; };
+		000000000000000000000016 /* H3/lib/h3Assert.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = H3/lib/h3Assert.c; sourceTree = SOURCE_ROOT; };
+		000000000000000000000018 /* H3/lib/h3Index.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = H3/lib/h3Index.c; sourceTree = SOURCE_ROOT; };
+		00000000000000000000001A /* H3/lib/iterators.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = H3/lib/iterators.c; sourceTree = SOURCE_ROOT; };
+		00000000000000000000001C /* H3/lib/latLng.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = H3/lib/latLng.c; sourceTree = SOURCE_ROOT; };
+		00000000000000000000001E /* H3/lib/linkedGeo.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = H3/lib/linkedGeo.c; sourceTree = SOURCE_ROOT; };
+		000000000000000000000020 /* H3/lib/localij.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = H3/lib/localij.c; sourceTree = SOURCE_ROOT; };
+		000000000000000000000022 /* H3/lib/mathExtensions.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = H3/lib/mathExtensions.c; sourceTree = SOURCE_ROOT; };
+		000000000000000000000024 /* H3/lib/polygon.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = H3/lib/polygon.c; sourceTree = SOURCE_ROOT; };
+		000000000000000000000026 /* H3/lib/vec2d.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = H3/lib/vec2d.c; sourceTree = SOURCE_ROOT; };
+		000000000000000000000028 /* H3/lib/vec3d.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = H3/lib/vec3d.c; sourceTree = SOURCE_ROOT; };
+		00000000000000000000002A /* H3/lib/vertex.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = H3/lib/vertex.c; sourceTree = SOURCE_ROOT; };
+		00000000000000000000002C /* H3/lib/vertexGraph.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = H3/lib/vertexGraph.c; sourceTree = SOURCE_ROOT; };
+		00000000000000000000002F /* Config/App.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/App.xcconfig; sourceTree = SOURCE_ROOT; };
+		000000000000000000000030 /* FogExplorer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; path = FogExplorer.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		000000000000000000000032 /* Config/Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Config/Info.plist; sourceTree = SOURCE_ROOT; };
+		000000000000000000000033 /* Config/Local.xcconfig.example */ = {isa = PBXFileReference; lastKnownFileType = text; path = Config/Local.xcconfig.example; sourceTree = SOURCE_ROOT; };
+		000000000000000000000035 /* H3/include */ = {isa = PBXFileReference; lastKnownFileType = folder; path = H3/include; sourceTree = SOURCE_ROOT; };
+		000000000000000000000036 /* H3/LICENSE */ = {isa = PBXFileReference; lastKnownFileType = text; path = H3/LICENSE; sourceTree = SOURCE_ROOT; };
+		000000000000000000000037 /* H3/NOTICE */ = {isa = PBXFileReference; lastKnownFileType = text; path = H3/NOTICE; sourceTree = SOURCE_ROOT; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		00000000000000000000003E /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				00000000000000000000003C /* NMapsMap in Frameworks */,
+				D1000000000000000000003C /* MapboxMaps in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		000000000000000000000009 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				000000000000000000000001 /* App/Campus.swift */,
+				000000000000000000000003 /* App/Exploration.swift */,
+				000000000000000000000005 /* App/Home.swift */,D10C00000000000000000001,
+				A00000000000000000000062,A00000000000000000000002 /* App/SessionViews.swift */,
+				A00000000000000000000001 /* App/Sessions.swift */,
+				A00000000000000000000004 /* App/RegionViews.swift */,
+				A00000000000000000000003 /* App/Districts.swift */,
+				000000000000000000000007 /* App/Naver.swift */,
+				D10000000000000000000007 /* App/MapboxSurface.swift */,
+			);
+			name = App;
+			sourceTree = "<group>";
+		};
+		00000000000000000000002E /* lib */ = {
+			isa = PBXGroup;
+			children = (
+				00000000000000000000000A /* H3/lib/algos.c */,
+				00000000000000000000000C /* H3/lib/baseCells.c */,
+				00000000000000000000000E /* H3/lib/bbox.c */,
+				000000000000000000000010 /* H3/lib/coordijk.c */,
+				000000000000000000000012 /* H3/lib/directedEdge.c */,
+				000000000000000000000014 /* H3/lib/faceijk.c */,
+				000000000000000000000016 /* H3/lib/h3Assert.c */,
+				000000000000000000000018 /* H3/lib/h3Index.c */,
+				00000000000000000000001A /* H3/lib/iterators.c */,
+				00000000000000000000001C /* H3/lib/latLng.c */,
+				00000000000000000000001E /* H3/lib/linkedGeo.c */,
+				000000000000000000000020 /* H3/lib/localij.c */,
+				000000000000000000000022 /* H3/lib/mathExtensions.c */,
+				000000000000000000000024 /* H3/lib/polygon.c */,
+				000000000000000000000026 /* H3/lib/vec2d.c */,
+				000000000000000000000028 /* H3/lib/vec3d.c */,
+				00000000000000000000002A /* H3/lib/vertex.c */,
+				00000000000000000000002C /* H3/lib/vertexGraph.c */,
+			);
+			name = lib;
+			sourceTree = "<group>";
+		};
+		000000000000000000000031 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				000000000000000000000030 /* FogExplorer.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		000000000000000000000034 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				00000000000000000000002F /* Config/App.xcconfig */,
+				000000000000000000000032 /* Config/Info.plist */,
+				000000000000000000000033 /* Config/Local.xcconfig.example */,
+			);
+			name = Config;
+			sourceTree = "<group>";
+		};
+		000000000000000000000038 /* H3 */ = {
+			isa = PBXGroup;
+			children = (
+				00000000000000000000002E /* lib */,
+				000000000000000000000035 /* H3/include */,
+				000000000000000000000036 /* H3/LICENSE */,
+				000000000000000000000037 /* H3/NOTICE */,
+			);
+			name = H3;
+			sourceTree = "<group>";
+		};
+		000000000000000000000039 /* FogExplorer */ = {
+			isa = PBXGroup;
+			children = (A00000000000000000000006,A00000000000000000000005,D10C00000000000000000003,D10D00000000000000000003,D11B00000000000000000003,D11D00000000000000000003,D11C00000000000000000003,D11A00000000000000000003,
+				000000000000000000000009 /* App */,
+				000000000000000000000034 /* Config */,
+				000000000000000000000038 /* H3 */,
+				000000000000000000000031 /* Products */,
+			);
+			name = FogExplorer;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		000000000000000000000043 /* FogExplorer */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 000000000000000000000042 /* Build configuration list for PBXNativeTarget "FogExplorer" */;
+			buildPhases = (
+				00000000000000000000003D /* Sources */,
+				00000000000000000000003E /* Frameworks */,
+				00000000000000000000003F /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = FogExplorer;
+			packageProductDependencies = (
+				00000000000000000000003B /* NMapsMap */,
+				D1000000000000000000003B /* MapboxMaps */,
+			);
+			productName = FogExplorer;
+			productReference = 000000000000000000000030 /* FogExplorer.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		000000000000000000000047 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				LastUpgradeCheck = 1600;
+			};
+			buildConfigurationList = 000000000000000000000046 /* Build configuration list for PBXProject "FogExplorerNaver" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = ko;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				ko,
+				en,
+				Base,
+			);
+			mainGroup = 000000000000000000000039 /* FogExplorer */;
+			packageReferences = (
+				00000000000000000000003A /* XCRemoteSwiftPackageReference "SPM-NMapsMap" */,
+				D1000000000000000000003A /* XCRemoteSwiftPackageReference "mapbox-maps-ios-binary" */,
+			);
+			productRefGroup = 000000000000000000000031 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				000000000000000000000043 /* FogExplorer */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		00000000000000000000003F /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (B00000000000000000000006,B00000000000000000000005,D10C00000000000000000004,D10D00000000000000000004,D11B00000000000000000004,D11D00000000000000000004,D11C00000000000000000004,D11A00000000000000000004,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		00000000000000000000003D /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				000000000000000000000002 /* App/Campus.swift in Sources */,
+				000000000000000000000004 /* App/Exploration.swift in Sources */,
+				000000000000000000000006 /* App/Home.swift in Sources */,D10C00000000000000000002,
+				B00000000000000000000062,B00000000000000000000002 /* App/SessionViews.swift in Sources */,
+				B00000000000000000000001 /* App/Sessions.swift in Sources */,
+				B00000000000000000000004 /* App/RegionViews.swift in Sources */,
+				B00000000000000000000003 /* App/Districts.swift in Sources */,
+				000000000000000000000008 /* App/Naver.swift in Sources */,
+				D10000000000000000000008 /* App/MapboxSurface.swift in Sources */,
+				00000000000000000000000B /* H3/lib/algos.c in Sources */,
+				00000000000000000000000D /* H3/lib/baseCells.c in Sources */,
+				00000000000000000000000F /* H3/lib/bbox.c in Sources */,
+				000000000000000000000011 /* H3/lib/coordijk.c in Sources */,
+				000000000000000000000013 /* H3/lib/directedEdge.c in Sources */,
+				000000000000000000000015 /* H3/lib/faceijk.c in Sources */,
+				000000000000000000000017 /* H3/lib/h3Assert.c in Sources */,
+				000000000000000000000019 /* H3/lib/h3Index.c in Sources */,
+				00000000000000000000001B /* H3/lib/iterators.c in Sources */,
+				00000000000000000000001D /* H3/lib/latLng.c in Sources */,
+				00000000000000000000001F /* H3/lib/linkedGeo.c in Sources */,
+				000000000000000000000021 /* H3/lib/localij.c in Sources */,
+				000000000000000000000023 /* H3/lib/mathExtensions.c in Sources */,
+				000000000000000000000025 /* H3/lib/polygon.c in Sources */,
+				000000000000000000000027 /* H3/lib/vec2d.c in Sources */,
+				000000000000000000000029 /* H3/lib/vec3d.c in Sources */,
+				00000000000000000000002B /* H3/lib/vertex.c in Sources */,
+				00000000000000000000002D /* H3/lib/vertexGraph.c in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		000000000000000000000040 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 00000000000000000000002F /* Config/App.xcconfig */;
+			buildSettings = {
+			};
+			name = Debug;
+		};
+		000000000000000000000041 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 00000000000000000000002F /* Config/App.xcconfig */;
+			buildSettings = {
+			};
+			name = Release;
+		};
+		000000000000000000000044 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GCC_OPTIMIZATION_LEVEL = 0;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		000000000000000000000045 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				SWIFT_COMPILATION_MODE = wholemodule;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		000000000000000000000042 /* Build configuration list for PBXNativeTarget "FogExplorer" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				000000000000000000000040 /* Debug */,
+				000000000000000000000041 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		000000000000000000000046 /* Build configuration list for PBXProject "FogExplorerNaver" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				000000000000000000000044 /* Debug */,
+				000000000000000000000045 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		00000000000000000000003A /* XCRemoteSwiftPackageReference "SPM-NMapsMap" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/navermaps/SPM-NMapsMap.git";
+			requirement = {
+				kind = exactVersion;
+				version = 3.24.1;
+			};
+		};
+		D1000000000000000000003A /* mapbox-maps-ios-binary */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/mapbox/mapbox-maps-ios-binary.git";
+			requirement = { kind = exactVersion; version = 11.37.1; };
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		00000000000000000000003B /* NMapsMap */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 00000000000000000000003A /* XCRemoteSwiftPackageReference "SPM-NMapsMap" */;
+			productName = NMapsMap;
+		};
+		D1000000000000000000003B /* MapboxMaps */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = D1000000000000000000003A;
+			productName = MapboxMaps;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 000000000000000000000047 /* Project object */;
+}

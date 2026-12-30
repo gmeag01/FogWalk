@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>UIAppFonts</key><array><string>BarlowCondensed-Bold.ttf</string></array>
+<key>FogMapboxPublicToken</key><string>$(MAPBOX_PUBLIC_TOKEN)</string>
+<key>NMFNcpKeyId</key><string>$(NAVER_MAP_KEY_ID)</string>
+<key>LandmarkRenderHost</key><string>$(DEMO_RENDER_HOST)</string>
+<key>LandmarkRenderAccess</key><string>$(DEMO_RENDER_ACCESS)</string>
+<key>LandmarkHost</key><string>$(DEMO_LANDMARK_HOST)</string>
+<key>LandmarkAccess</key><string>$(DEMO_LANDMARK_ACCESS)</string>
+<key>LandmarkPin</key><string>$(DEMO_LANDMARK_PIN)</string>
+<key>NSLocalNetworkUsageDescription</key>
+<string>랜드마크 사진 비교를 위해 같은 네트워크의 FogWalk 시연 서버에 연결합니다.</string>
+<key>NSCameraUsageDescription</key>
+<string>랜드마크 기준 사진 등록과 현장 인증에 카메라를 사용합니다. 기본 비교는 기기에서 처리하며 Gemini를 선택하고 동의한 경우에만 사진을 전송합니다.</string>
+<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+<string>평소 동네 발견과 잠금 중 기록을 켜면 앱을 보지 않을 때도 위치를 확인해 새 동네 방문을 알려 줍니다.</string>
+<key>NSLocationWhenInUseUsageDescription</key>
+<string>지도에서 현재 위치를 따라가며 걸어서 이동한 경로와 해금한 칸을 이 기기에 기록합니다. 잠금 중 기록을 켜면 화면이 꺼져도 위치를 사용합니다.</string>
+<key>NSMotionUsageDescription</key>
+<string>걸음 수와 이동 유형으로 걷기를 확인하고 차량·자전거 이동 중에는 안개 해금을 차단합니다.</string>
+<key>UIBackgroundModes</key><array><string>location</string></array>
+</dict></plist>
